@@ -359,7 +359,24 @@ func (s *Server) handleSendMessageInteractive(w http.ResponseWriter, sess *db.Se
 		}
 	}
 
-	s.sendMessageInteractive(sess, message, imagePaths)
+	// Apply skill enforcement: if the message is a /skillname invocation,
+	// translate it and optionally write a flag file based on the session's
+	// enforcement mode (structural, prompt, or off).
+	enforcedMessage := message
+	if registry := skillNamesForCWD(sess.CWD); len(registry) > 0 {
+		if skillName, args, isSkill := ParseSkillInvocation(message, registry); isSkill {
+			mode := sess.SkillEnforcementMode
+			if mode == "" {
+				mode = "structural" // default
+			}
+			enforcedMessage = ApplySkillEnforcement(mode, skillName, args, message, sessionID)
+			if enforcedMessage != message {
+				log.Printf("session %s: skill enforcement (%s) translated %q", sessionID, mode, message)
+			}
+		}
+	}
+
+	s.sendMessageInteractive(sess, enforcedMessage, imagePaths)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "started"})
