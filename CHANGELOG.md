@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30
+
+- [6ea01cd](https://github.com/lankeami/claude-control/commit/6ea01cd0adad1bef6b72179d30e632004dcc9874) feat: add skill enforcement mode toggle to web UI session settings (#362)
+  Add a session-level `skill_enforcement_mode` column (structural/prompt/off) with DB getter/setter, a PUT API endpoint, and a select dropdown in the managed session header bar. Structural mode (default) will block non-Skill tool calls via PreToolUse hook until the skill is invoked; prompt mode translates cleanly without blocking; off passes through unchanged.
+
 ## 2026-11-27
 
 - [f08a0e4](https://github.com/lankeami/claude-control/commit/f08a0e4ce4aac52070ab98499b45778079882ebf) feat: add IsInteractiveCommand detector for managed session stdin warnings
