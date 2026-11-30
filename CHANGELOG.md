@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+- [5c7e068](https://github.com/lankeami/claude-control/commit/5c7e068342dd57ff96144a7f3c433ef875c27cea) feat: route pre_tool_use hook-signal event to RunPreToolUse (#362)
+  Add pre_tool_use case in main.go hook-signal subcommand routing so that the shell fast-path catch-all PreToolUse hook reaches RunPreToolUse when a skill-enforcement flag file is present. The flag path is computed from the session ID via managed.SkillEnforcementFlagPath.
 - [45cec2c](https://github.com/lankeami/claude-control/commit/45cec2c76bd27f53167ef4b60a4dfa69c7ad2b75) feat: add catch-all PreToolUse hook with shell fast-path for skill enforcement (#362)
   Add SkillEnforcementFlagPath() to compute the per-session flag file path, and update WriteSessionSettings to emit a second PreToolUse hook entry (catch-all, no matcher) alongside the existing AskUserQuestion hook.
 - [d2297e5](https://github.com/lankeami/claude-control/commit/d2297e57d126de79381b0825a45de9d65c609f51) feat: add RunPreToolUse to hooksignal for skill enforcement (#362)
