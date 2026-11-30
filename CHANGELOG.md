@@ -8,8 +8,8 @@
   Add RunPreToolUse function and 5 tests covering the PreToolUse hook that enforces skill invocation in managed sessions: - Blocks non-Skill tools when flag file exists (deny decision to stdout) - Allows Skill tool and deletes flag file when it exists - Passes through silently when no flag file exists - Flag persists across multiple non-Skill denials - After Skill deletes flag, subsequent tools pass through
 - [5912b22](https://github.com/lankeami/claude-control/commit/5912b223daed43d557bfd5666c7d2127da977317) test: add failing tests for clean skill enforcement translation (#362)
   TDD red phase for issue #362 step 3: write failing tests that verify CleanTranslation produces natural language without injection-flagged words (MANDATORY, non-negotiable, MUST, etc.), and that the three enforcement modes (structural/prompt/off) behave correctly.
-- [0a3cca7](https://github.com/lankeami/claude-control/commit/0a3cca7904504a86c0fbcce2f8caa6b45b9f55ea) feat: add skill_enforcement_mode column to sessions table
-  Add a new `skill_enforcement_mode` TEXT column (default 'off') to the sessions table, with migration, rebuild schema, Session struct field, scan support, and UpdateSkillEnforcementMode setter. Tests cover default value for managed/hook sessions, getter/setter round-trip, and pre-migration row COALESCE fallback.
+- [3a997d2](https://github.com/lankeami/claude-control/commit/3a997d2573f8334a14dc25cb999f4592bb0d45d0) feat: add skill_enforcement_mode column to sessions table with getter/setter
+  Add TEXT NOT NULL DEFAULT 'structural' column to sessions table for configuring skill enforcement behavior per session. Includes: - Migration (ALTER TABLE ADD COLUMN) - Session struct field + scan/column updates - GetSkillEnforcementMode/SetSkillEnforcementMode store methods - COALESCE fallback for pre-migration rows - Rebuild table definition updated for consistency - Tests covering default values, getter/setter round-trip, hook sessions, and pre-migration row handling
 
 ## 2026-11-27
 

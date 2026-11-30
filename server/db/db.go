@@ -239,7 +239,7 @@ func migrate(db *sql.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_pipeline_run_items_run ON pipeline_run_items(run_id)`,
 		`ALTER TABLE pipeline_runs ADD COLUMN working_dir TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN worktree_cwd TEXT`,
-		`ALTER TABLE sessions ADD COLUMN skill_enforcement_mode TEXT NOT NULL DEFAULT 'off'`,
+		`ALTER TABLE sessions ADD COLUMN skill_enforcement_mode TEXT NOT NULL DEFAULT 'structural'`,
 	}
 
 	for _, m := range migrations {
@@ -318,7 +318,7 @@ func rebuildSessionsTableIfNeeded(db *sql.DB) error {
 			deleted_at DATETIME,
 			agent TEXT NOT NULL DEFAULT 'claude',
 			worktree_cwd TEXT,
-			skill_enforcement_mode TEXT NOT NULL DEFAULT 'off'
+			skill_enforcement_mode TEXT NOT NULL DEFAULT 'structural'
 		)`,
 		`INSERT INTO sessions_new (` + cols + `) SELECT ` + cols + ` FROM sessions`,
 		`DROP TABLE sessions`,
