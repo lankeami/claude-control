@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+- [c36f2a4](https://github.com/lankeami/claude-control/commit/c36f2a45c6dcfd4f14db7d83362ecf4f60bddeaf) feat: add RunPreToolUse hook for skill enforcement in hooksignal (#362)
+  Add RunPreToolUse function and 5 tests covering the PreToolUse hook that enforces skill invocation in managed sessions: - Blocks non-Skill tools when flag file exists (deny decision to stdout) - Allows Skill tool and deletes flag file when it exists - Passes through silently when no flag file exists - Flag persists across multiple non-Skill denials - After Skill deletes flag, subsequent tools pass through
 - [5912b22](https://github.com/lankeami/claude-control/commit/5912b223daed43d557bfd5666c7d2127da977317) test: add failing tests for clean skill enforcement translation (#362)
   TDD red phase for issue #362 step 3: write failing tests that verify CleanTranslation produces natural language without injection-flagged words (MANDATORY, non-negotiable, MUST, etc.), and that the three enforcement modes (structural/prompt/off) behave correctly.
 - [0a3cca7](https://github.com/lankeami/claude-control/commit/0a3cca7904504a86c0fbcce2f8caa6b45b9f55ea) feat: add skill_enforcement_mode column to sessions table
