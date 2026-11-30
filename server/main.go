@@ -49,7 +49,7 @@ func main() {
 
 	if len(os.Args) >= 2 && os.Args[1] == "hook-signal" {
 		fs := flag.NewFlagSet("hook-signal", flag.ExitOnError)
-		event := fs.String("event", "", "hook event name (session_start|stop|notification|permission_request|question)")
+		event := fs.String("event", "", "hook event name (session_start|stop|notification|permission_request|question|pre_tool_use)")
 		sessionID := fs.String("session-id", "", "managed session ID")
 		hookPort := fs.Int("port", 8080, "server port")
 		keyFile := fs.String("key-file", "", "path to api.key (default ~/.claude-controller/api.key)")
@@ -59,6 +59,13 @@ func main() {
 		// exiting 0 with no output makes Claude fall back to its TUI dialog.
 		if *event == "permission_request" {
 			if err := hooksignal.RunPermissionRequest(*sessionID, *hookPort, *keyFile, os.Stdin, os.Stdout); err != nil {
+				log.Printf("hook-signal: %v", err)
+			}
+			return
+		}
+		if *event == "pre_tool_use" {
+			flagPath := managed.SkillEnforcementFlagPath(*sessionID)
+			if err := hooksignal.RunPreToolUse(flagPath, os.Stdin, os.Stdout); err != nil {
 				log.Printf("hook-signal: %v", err)
 			}
 			return
