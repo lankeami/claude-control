@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30
+
+- [5912b22](https://github.com/lankeami/claude-control/commit/5912b223daed43d557bfd5666c7d2127da977317) test: add failing tests for clean skill enforcement translation (#362)
+  TDD red phase for issue #362 step 3: write failing tests that verify CleanTranslation produces natural language without injection-flagged words (MANDATORY, non-negotiable, MUST, etc.), and that the three enforcement modes (structural/prompt/off) behave correctly.
+
 ## 2026-11-27
 
 - [f08a0e4](https://github.com/lankeami/claude-control/commit/f08a0e4ce4aac52070ab98499b45778079882ebf) feat: add IsInteractiveCommand detector for managed session stdin warnings
