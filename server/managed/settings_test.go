@@ -114,21 +114,15 @@ func TestSessionDirIsPerSession(t *testing.T) {
 	}
 }
 
-// TestWriteSessionSettingsPreToolUseHook verifies that WriteSessionSettings
-// produces a catch-all PreToolUse hook with a shell fast-path (flag-file guard)
-// alongside the AskUserQuestion matcher. The catch-all hook should:
-//  1. Have no matcher (applies to every tool call)
-//  2. Use a shell command that checks for a flag file first (`[ -f ... ] || exit 0`)
-//     so the Go binary is never spawned when no enforcement is active (~1ms exit)
-//  3. exec into the binary with --event pre_tool_use when the flag file exists
 func TestWriteSessionSettingsPreToolUseHook(t *testing.T) {
 	dir := t.TempDir()
-	path, err := WriteSessionSettings(dir, "/usr/local/bin/claude-controller", "sess-enforce", 8080, "", "/home/u/.cc/api.key")
+	path, err := WriteSessionSettings(dir, "/usr/local/bin/claude-controller", "sess-ptu", 8080, "", "/home/u/.cc/api.key")
 	if err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(path)
 
+	// Parse into a structure that handles multiple PreToolUse entries.
 	var sf struct {
 		Hooks map[string][]struct {
 			Matcher string `json:"matcher"`
@@ -144,81 +138,63 @@ func TestWriteSessionSettingsPreToolUseHook(t *testing.T) {
 
 	matchers, ok := sf.Hooks["PreToolUse"]
 	if !ok {
-		t.Fatalf("PreToolUse hook missing entirely: %s", data)
+		t.Fatalf("missing PreToolUse hook: %s", data)
 	}
 
-	// There must be at least two PreToolUse entries: the AskUserQuestion
-	// matcher and the catch-all enforcement hook.
-	if len(matchers) < 2 {
-		t.Fatalf("PreToolUse has %d entries, want at least 2 (AskUserQuestion + catch-all): %s", len(matchers), data)
+	// Should have 2 entries: AskUserQuestion (specific) + catch-all (no matcher).
+	if len(matchers) != 2 {
+		t.Fatalf("PreToolUse should have 2 entries (AskUserQuestion + catch-all), got %d: %s", len(matchers), data)
 	}
 
-	// Find the AskUserQuestion matcher and the catch-all (no matcher).
-	var askFound, catchAllFound bool
-	for _, m := range matchers {
-		if m.Matcher == "AskUserQuestion" {
-			askFound = true
-			if len(m.Hooks) < 1 || !strings.Contains(m.Hooks[0].Command, "--event question") {
-				t.Errorf("AskUserQuestion hook missing --event question: %v", m.Hooks)
-			}
-			continue
-		}
-		if m.Matcher == "" {
-			catchAllFound = true
-			if len(m.Hooks) < 1 {
-				t.Fatalf("catch-all PreToolUse has no hooks: %s", data)
-			}
-			cmd := m.Hooks[0].Command
-
-			// Shell fast-path: must check for flag file before spawning Go binary.
-			if !strings.Contains(cmd, "[ -f") {
-				t.Errorf("catch-all PreToolUse hook missing shell fast-path guard ([ -f ...): %s", cmd)
-			}
-			if !strings.Contains(cmd, "exit 0") {
-				t.Errorf("catch-all PreToolUse hook missing early exit when no flag: %s", cmd)
-			}
-
-			// Must include the session ID in the flag file path so each
-			// session's enforcement is independent.
-			if !strings.Contains(cmd, "sess-enforce") {
-				t.Errorf("catch-all PreToolUse hook flag path missing session ID: %s", cmd)
-			}
-
-			// Must exec into the binary with --event pre_tool_use.
-			if !strings.Contains(cmd, "--event pre_tool_use") {
-				t.Errorf("catch-all PreToolUse hook missing --event pre_tool_use: %s", cmd)
-			}
-
-			// Must reference the binary path.
-			if !strings.Contains(cmd, "claude-controller") {
-				t.Errorf("catch-all PreToolUse hook missing binary path: %s", cmd)
-			}
-
-			// Must include standard hook-signal args.
-			if !strings.Contains(cmd, "--session-id sess-enforce") {
-				t.Errorf("catch-all PreToolUse hook missing --session-id: %s", cmd)
-			}
-			if !strings.Contains(cmd, "--port 8080") {
-				t.Errorf("catch-all PreToolUse hook missing --port: %s", cmd)
-			}
-
-			// Must propagate --key-file when provided.
-			if !strings.Contains(cmd, "--key-file") {
-				t.Errorf("catch-all PreToolUse hook missing --key-file: %s", cmd)
-			}
-
-			if m.Hooks[0].Type != "command" {
-				t.Errorf("catch-all PreToolUse hook type = %q, want command", m.Hooks[0].Type)
-			}
-			continue
-		}
+	// First entry: AskUserQuestion matcher (existing).
+	if matchers[0].Matcher != "AskUserQuestion" {
+		t.Errorf("first PreToolUse entry should have AskUserQuestion matcher, got %q", matchers[0].Matcher)
+	}
+	if len(matchers[0].Hooks) != 1 || !strings.Contains(matchers[0].Hooks[0].Command, "--event question") {
+		t.Errorf("first PreToolUse entry should fire question event: %v", matchers[0].Hooks)
 	}
 
-	if !askFound {
-		t.Errorf("PreToolUse missing AskUserQuestion matcher entry: %s", data)
+	// Second entry: catch-all (no matcher) with shell fast-path.
+	if matchers[1].Matcher != "" {
+		t.Errorf("catch-all PreToolUse entry should have no matcher, got %q", matchers[1].Matcher)
 	}
-	if !catchAllFound {
-		t.Errorf("PreToolUse missing catch-all (no matcher) entry: %s", data)
+	if len(matchers[1].Hooks) != 1 {
+		t.Fatalf("catch-all PreToolUse entry should have 1 hook command, got %d", len(matchers[1].Hooks))
+	}
+
+	cmd := matchers[1].Hooks[0].Command
+	// Shell fast-path: `[ -f <flag> ] || exit 0` avoids Go binary startup.
+	expectedFlagPath := SkillEnforcementFlagPath("sess-ptu")
+	if !strings.Contains(cmd, "[ -f") {
+		t.Errorf("catch-all command should start with shell flag-file test: %s", cmd)
+	}
+	if !strings.Contains(cmd, expectedFlagPath) {
+		t.Errorf("catch-all command should reference flag path %q: %s", expectedFlagPath, cmd)
+	}
+	if !strings.Contains(cmd, "|| exit 0") {
+		t.Errorf("catch-all command should exit 0 when no flag file: %s", cmd)
+	}
+	// When flag file exists, exec the binary with pre_tool_use event.
+	if !strings.Contains(cmd, "exec") {
+		t.Errorf("catch-all command should exec binary (not fork): %s", cmd)
+	}
+	if !strings.Contains(cmd, "--event pre_tool_use") {
+		t.Errorf("catch-all command should use pre_tool_use event: %s", cmd)
+	}
+	if !strings.Contains(cmd, "--session-id sess-ptu") {
+		t.Errorf("catch-all command should include session ID: %s", cmd)
+	}
+	if !strings.Contains(cmd, "--port 8080") {
+		t.Errorf("catch-all command should include port: %s", cmd)
+	}
+	if !strings.Contains(cmd, `"/usr/local/bin/claude-controller"`) {
+		t.Errorf("catch-all command should quote binary path: %s", cmd)
+	}
+	if !strings.Contains(cmd, `--key-file "/home/u/.cc/api.key"`) {
+		t.Errorf("catch-all command should include key file: %s", cmd)
+	}
+	if matchers[1].Hooks[0].Type != "command" {
+		t.Errorf("catch-all hook type = %s, want command", matchers[1].Hooks[0].Type)
 	}
 }
 
