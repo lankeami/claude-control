@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+- [4c8d984](https://github.com/lankeami/claude-control/commit/4c8d984b21640ae84857b9463eaa5f9c29e1b692) feat: wire skill enforcement into managed_interactive.go (#362)
+  Apply clean translation and write flag file based on session enforcement mode when a user sends a /skillname invocation in a managed interactive session.
 - [45cec2c](https://github.com/lankeami/claude-control/commit/45cec2c76bd27f53167ef4b60a4dfa69c7ad2b75) feat: add catch-all PreToolUse hook with shell fast-path for skill enforcement (#362)
   Add SkillEnforcementFlagPath() to compute the per-session flag file path, and update WriteSessionSettings to emit a second PreToolUse hook entry (catch-all, no matcher) alongside the existing AskUserQuestion hook.
 - [d2297e5](https://github.com/lankeami/claude-control/commit/d2297e57d126de79381b0825a45de9d65c609f51) feat: add RunPreToolUse to hooksignal for skill enforcement (#362)
