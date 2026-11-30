@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30
+
+- [1de10f5](https://github.com/lankeami/claude-control/commit/1de10f5f08cbf3eb30b063d66929bef14972ed2a) feat: add CleanTranslation and flag file management for skill enforcement (#362)
+  Rewrite skill_enforcement.go with: - CleanTranslation(skillName, args): converts /skillname invocations into natural-language Skill() call instructions without injection-flagged language (no MANDATORY/non-negotiable/MUST/DO NOT SKIP) - Flag file write/read/delete functions using managed.SessionDir for consistent per-session path layout - ApplySkillEnforcement: three-mode dispatch (structural/prompt/off) - Preserved ParseSkillInvocation and skillNamesForCWD from original
+
 ## 2026-11-27
 
 - [f08a0e4](https://github.com/lankeami/claude-control/commit/f08a0e4ce4aac52070ab98499b45778079882ebf) feat: add IsInteractiveCommand detector for managed session stdin warnings
