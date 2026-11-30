@@ -524,3 +524,105 @@ func TestSessionAgent_HookSessionsDefaultClaude(t *testing.T) {
 		t.Errorf("hook session agent=%q, want claude", sess.Agent)
 	}
 }
+
+func TestSkillEnforcementMode_DefaultStructural(t *testing.T) {
+	store := newTestStore(t)
+
+	// New managed session should default to 'structural'
+	sess, err := store.CreateManagedSession("/tmp/skill-enforce-default", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.SkillEnforcementMode != "structural" {
+		t.Errorf("skill_enforcement_mode=%q, want structural", sess.SkillEnforcementMode)
+	}
+
+	// Re-read from DB to confirm persistence
+	got, err := store.GetSessionByID(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SkillEnforcementMode != "structural" {
+		t.Errorf("re-read skill_enforcement_mode=%q, want structural", got.SkillEnforcementMode)
+	}
+}
+
+func TestSkillEnforcementMode_HookSessionDefault(t *testing.T) {
+	store := newTestStore(t)
+
+	sess, err := store.UpsertSession("mac1", "/project/skill-enforce", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.SkillEnforcementMode != "structural" {
+		t.Errorf("hook session skill_enforcement_mode=%q, want structural", sess.SkillEnforcementMode)
+	}
+}
+
+func TestSkillEnforcementMode_GetterSetter(t *testing.T) {
+	store := newTestStore(t)
+
+	sess, err := store.CreateManagedSession("/tmp/skill-enforce-gs", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Get initial value
+	mode, err := store.GetSkillEnforcementMode(sess.ID)
+	if err != nil {
+		t.Fatalf("GetSkillEnforcementMode: %v", err)
+	}
+	if mode != "structural" {
+		t.Errorf("initial mode=%q, want structural", mode)
+	}
+
+	// Set to 'off'
+	if err := store.SetSkillEnforcementMode(sess.ID, "off"); err != nil {
+		t.Fatalf("SetSkillEnforcementMode to off: %v", err)
+	}
+	mode, err = store.GetSkillEnforcementMode(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode != "off" {
+		t.Errorf("after set mode=%q, want off", mode)
+	}
+
+	// Confirm round-trip through Session struct
+	updated, err := store.GetSessionByID(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.SkillEnforcementMode != "off" {
+		t.Errorf("struct field=%q, want off", updated.SkillEnforcementMode)
+	}
+
+	// Set to 'strict'
+	if err := store.SetSkillEnforcementMode(sess.ID, "strict"); err != nil {
+		t.Fatalf("SetSkillEnforcementMode to strict: %v", err)
+	}
+	mode, err = store.GetSkillEnforcementMode(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode != "strict" {
+		t.Errorf("after set mode=%q, want strict", mode)
+	}
+}
+
+func TestSkillEnforcementMode_PreMigrationRowsDefaultStructural(t *testing.T) {
+	store := newTestStore(t)
+
+	// Simulate a pre-migration row
+	_, err := store.QueryRows("INSERT INTO sessions (id, computer_name, project_path, mode, cwd, status) VALUES ('legacy-skill-id', '__managed__', '/tmp/legacy-skill', 'managed', '/tmp/legacy-skill', 'idle')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := store.GetSessionByID("legacy-skill-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.SkillEnforcementMode != "structural" {
+		t.Errorf("legacy row skill_enforcement_mode=%q, want structural", sess.SkillEnforcementMode)
+	}
+}
