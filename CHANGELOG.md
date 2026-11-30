@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30
+
+- [45cec2c](https://github.com/lankeami/claude-control/commit/45cec2c76bd27f53167ef4b60a4dfa69c7ad2b75) feat: add catch-all PreToolUse hook with shell fast-path for skill enforcement (#362)
+  Add SkillEnforcementFlagPath() to compute the per-session flag file path, and update WriteSessionSettings to emit a second PreToolUse hook entry (catch-all, no matcher) alongside the existing AskUserQuestion hook.
+
 ## 2026-11-27
 
 - [f08a0e4](https://github.com/lankeami/claude-control/commit/f08a0e4ce4aac52070ab98499b45778079882ebf) feat: add IsInteractiveCommand detector for managed session stdin warnings
