@@ -1,10 +1,13 @@
 package api
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jaychinthrajah/claude-controller/server/hooksignal"
 )
 
 // injectionFlaggedWords are terms that Claude's safety training treats as
@@ -509,5 +512,175 @@ func TestSkillEnforcementIntegration(t *testing.T) {
 	_, _, isSkill3 := ParseSkillInvocation("/compact", registry)
 	if isSkill3 {
 		t.Error("/compact should not be intercepted as a skill")
+	}
+}
+
+// --- End-to-end integration test (Step 12) ---
+
+// hookDecision is the JSON envelope written to stdout by RunPreToolUse when it
+// blocks a tool call, matching the Claude Code hook protocol.
+type hookDecision struct {
+	HookSpecificOutput struct {
+		HookEventName string `json:"hookEventName"`
+		Decision      struct {
+			Behavior string `json:"behavior"`
+			Message  string `json:"message"`
+		} `json:"decision"`
+	} `json:"hookSpecificOutput"`
+}
+
+// TestSkillEnforcementEndToEnd exercises the complete structural enforcement
+// flow across the api and hooksignal packages:
+//
+//  1. Parse a /skillname invocation and apply structural enforcement
+//     (translates the message and writes a flag file).
+//  2. A PreToolUse check for a non-Skill tool is blocked.
+//  3. A second non-Skill tool is also blocked (flag persists).
+//  4. The Skill tool is allowed and the flag file is deleted.
+//  5. After deletion, a non-Skill tool passes through (no enforcement).
+//
+// This verifies that the api layer (ParseSkillInvocation, ApplySkillEnforcement,
+// flag file management) and the hooksignal layer (RunPreToolUse) integrate
+// correctly to enforce structural skill invocation ordering.
+func TestSkillEnforcementEndToEnd(t *testing.T) {
+	// --- Setup: create a project skill directory ---
+	projectDir := t.TempDir()
+	skillDir := filepath.Join(projectDir, ".claude", "skills", "deploy")
+	if err := os.MkdirAll(skillDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: deploy\n---\nDeploy skill body"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	sessionID := "e2e-integration-" + t.Name()
+
+	// --- Step 1: Parse and apply structural enforcement ---
+	registry := skillNamesForCWD(projectDir)
+	skillName, args, isSkill := ParseSkillInvocation("/deploy staging --force", registry)
+	if !isSkill {
+		t.Fatal("expected /deploy to be recognized as a skill invocation")
+	}
+	if skillName != "deploy" {
+		t.Fatalf("skillName=%q, want deploy", skillName)
+	}
+	if args != "staging --force" {
+		t.Fatalf("args=%q, want 'staging --force'", args)
+	}
+
+	translated := ApplySkillEnforcement("structural", skillName, args, "/deploy staging --force", sessionID)
+
+	// Translated message should reference Skill() and not be the original.
+	if translated == "/deploy staging --force" {
+		t.Fatal("structural enforcement should translate the message")
+	}
+	if !strings.Contains(translated, `Skill("deploy")`) {
+		t.Fatalf("translated message missing Skill(\"deploy\"):\n%s", translated)
+	}
+
+	// No injection-flagged language.
+	upper := strings.ToUpper(translated)
+	for _, word := range injectionFlaggedWords {
+		if strings.Contains(upper, strings.ToUpper(word)) {
+			t.Fatalf("translated message contains injection-flagged word %q:\n%s", word, translated)
+		}
+	}
+
+	// Flag file must exist after structural enforcement.
+	flagPath := SkillEnforcementFlagPath(sessionID)
+	if _, err := os.Stat(flagPath); os.IsNotExist(err) {
+		t.Fatal("flag file should exist after structural enforcement")
+	}
+	t.Cleanup(func() { os.Remove(flagPath) })
+
+	// Verify the flag file contains the expected skill name.
+	flagContent, err := ReadSkillEnforcementFlag(sessionID)
+	if err != nil {
+		t.Fatalf("ReadSkillEnforcementFlag: %v", err)
+	}
+	if flagContent != "deploy" {
+		t.Fatalf("flag file content=%q, want deploy", flagContent)
+	}
+
+	// --- Step 2: PreToolUse blocks a non-Skill tool (Bash) ---
+	{
+		stdin := strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"echo hello"}}`)
+		var stdout strings.Builder
+		if err := hooksignal.RunPreToolUse(flagPath, stdin, &stdout); err != nil {
+			t.Fatalf("RunPreToolUse(Bash): %v", err)
+		}
+		if stdout.Len() == 0 {
+			t.Fatal("RunPreToolUse should block Bash when flag file exists")
+		}
+
+		var dec hookDecision
+		if err := json.Unmarshal([]byte(stdout.String()), &dec); err != nil {
+			t.Fatalf("block output is not valid JSON: %v\nraw: %s", err, stdout.String())
+		}
+		if dec.HookSpecificOutput.HookEventName != "PreToolUse" {
+			t.Errorf("hookEventName=%q, want PreToolUse", dec.HookSpecificOutput.HookEventName)
+		}
+		if dec.HookSpecificOutput.Decision.Behavior != "block" {
+			t.Errorf("behavior=%q, want block", dec.HookSpecificOutput.Decision.Behavior)
+		}
+		if !strings.Contains(dec.HookSpecificOutput.Decision.Message, "deploy") {
+			t.Errorf("block message should reference skill name 'deploy': %s", dec.HookSpecificOutput.Decision.Message)
+		}
+
+		// Flag file must still exist (blocking does not consume it).
+		if _, err := os.Stat(flagPath); os.IsNotExist(err) {
+			t.Fatal("flag file should persist after blocking a non-Skill tool")
+		}
+	}
+
+	// --- Step 3: A second non-Skill tool (Read) is also blocked ---
+	{
+		stdin := strings.NewReader(`{"tool_name":"Read","tool_input":{"file_path":"/etc/passwd"}}`)
+		var stdout strings.Builder
+		if err := hooksignal.RunPreToolUse(flagPath, stdin, &stdout); err != nil {
+			t.Fatalf("RunPreToolUse(Read): %v", err)
+		}
+		if stdout.Len() == 0 {
+			t.Fatal("RunPreToolUse should block Read when flag file exists")
+		}
+
+		var dec hookDecision
+		json.Unmarshal([]byte(stdout.String()), &dec)
+		if dec.HookSpecificOutput.Decision.Behavior != "block" {
+			t.Errorf("second non-Skill tool: behavior=%q, want block", dec.HookSpecificOutput.Decision.Behavior)
+		}
+	}
+
+	// --- Step 4: Skill tool is allowed and flag is deleted ---
+	{
+		stdin := strings.NewReader(`{"tool_name":"Skill","tool_input":{"skill":"deploy","args":"staging --force"}}`)
+		var stdout strings.Builder
+		if err := hooksignal.RunPreToolUse(flagPath, stdin, &stdout); err != nil {
+			t.Fatalf("RunPreToolUse(Skill): %v", err)
+		}
+
+		// Skill tool should pass through silently (no stdout = allow).
+		if stdout.Len() != 0 {
+			t.Errorf("Skill tool should pass through silently, got: %s", stdout.String())
+		}
+
+		// Flag file must be deleted (enforcement satisfied).
+		if _, err := os.Stat(flagPath); !os.IsNotExist(err) {
+			t.Fatal("flag file should be deleted after Skill tool is allowed")
+		}
+	}
+
+	// --- Step 5: After flag deletion, non-Skill tools pass through ---
+	{
+		stdin := strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"make deploy"}}`)
+		var stdout strings.Builder
+		if err := hooksignal.RunPreToolUse(flagPath, stdin, &stdout); err != nil {
+			t.Fatalf("RunPreToolUse(Bash after Skill): %v", err)
+		}
+
+		// No flag file = pass through silently.
+		if stdout.Len() != 0 {
+			t.Errorf("Bash should pass through after flag deleted, got: %s", stdout.String())
+		}
 	}
 }
