@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30
+
+- [3a997d2](https://github.com/lankeami/claude-control/commit/3a997d2573f8334a14dc25cb999f4592bb0d45d0) feat: add skill_enforcement_mode column to sessions table with getter/setter
+  Add TEXT NOT NULL DEFAULT 'structural' column to sessions table for configuring skill enforcement behavior per session. Includes: - Migration (ALTER TABLE ADD COLUMN) - Session struct field + scan/column updates - GetSkillEnforcementMode/SetSkillEnforcementMode store methods - COALESCE fallback for pre-migration rows - Rebuild table definition updated for consistency - Tests covering default values, getter/setter round-trip, hook sessions, and pre-migration row handling
+
 ## 2026-11-27
 
 - [f08a0e4](https://github.com/lankeami/claude-control/commit/f08a0e4ce4aac52070ab98499b45778079882ebf) feat: add IsInteractiveCommand detector for managed session stdin warnings
