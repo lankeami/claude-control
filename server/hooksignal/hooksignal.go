@@ -34,48 +34,6 @@ func readAPIKey(keyFile string) (string, error) {
 	return strings.TrimSpace(string(keyData)), nil
 }
 
-// RunPreToolUse implements the PreToolUse hook for skill enforcement. When a
-// flag file exists at flagPath, non-Skill tool calls are blocked (a deny
-// decision is written to stdout). A Skill tool call deletes the flag file and
-// passes through silently. When no flag file exists, all tools pass through.
-// Errors are non-fatal: on failure, writing nothing to stdout lets Claude
-// continue (fail-open).
-func RunPreToolUse(flagPath string, stdin io.Reader, stdout io.Writer) error {
-	// If the flag file doesn't exist, pass through immediately.
-	if _, err := os.Stat(flagPath); os.IsNotExist(err) {
-		return nil
-	}
-
-	// Parse tool_name from the hook payload.
-	var input struct {
-		ToolName string `json:"tool_name"`
-	}
-	raw, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
-	_ = json.Unmarshal(raw, &input) // tolerate malformed input
-
-	// If the tool is Skill, allow it and delete the flag file.
-	if input.ToolName == "Skill" {
-		os.Remove(flagPath) // best-effort; stale flag cleared on session cleanup
-		return nil
-	}
-
-	// Block non-Skill tools: write a deny decision to stdout.
-	out, err := json.Marshal(map[string]any{
-		"hookSpecificOutput": map[string]any{
-			"hookEventName": "PreToolUse",
-			"decision": map[string]any{
-				"behavior": "deny",
-				"message":  "Skill invocation required: use the Skill tool before other tools",
-			},
-		},
-	})
-	if err != nil {
-		return err
-	}
-	_, err = stdout.Write(out)
-	return err
-}
-
 // Run reads the Claude Code hook payload from stdin and POSTs a hook-event to
 // the local server. Callers must treat errors as non-fatal: a broken relay
 // must never block Claude (main.go ignores the returned error and exits 0).
@@ -225,6 +183,57 @@ func RunPermissionRequest(sessionID string, port int, keyFile string, stdin io.R
 		"hookSpecificOutput": map[string]any{
 			"hookEventName": "PermissionRequest",
 			"decision":      decision,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = stdout.Write(out)
+	return err
+}
+
+// RunPreToolUse handles the pre_tool_use hook event for skill enforcement.
+// It checks whether a flag file exists at flagPath; if it does, non-Skill
+// tool calls are blocked with a message instructing the model to call the
+// Skill tool first. When the Skill tool is detected the flag file is
+// deleted (enforcement satisfied) and execution passes through silently.
+// When no flag file exists, execution passes through (no stdout output),
+// which is the normal fast-path for sessions without active enforcement.
+func RunPreToolUse(flagPath string, stdin io.Reader, stdout io.Writer) error {
+	// Read the flag file. If it doesn't exist, pass through.
+	skillName, err := os.ReadFile(flagPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return nil // unreadable flag: fail open, don't block Claude
+	}
+
+	// Parse stdin to get tool_name.
+	var input struct {
+		ToolName string `json:"tool_name"`
+	}
+	raw, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
+	_ = json.Unmarshal(raw, &input)
+
+	// If the tool is Skill, enforcement is satisfied: delete the flag and
+	// pass through silently (no stdout output = allow).
+	if input.ToolName == "Skill" {
+		os.Remove(flagPath)
+		return nil
+	}
+
+	// Block non-Skill tools with a message directing the model to call Skill first.
+	name := strings.TrimSpace(string(skillName))
+	message := fmt.Sprintf("You must call the Skill tool with skill %q before using other tools. Call Skill(%q) first.", name, name)
+
+	out, err := json.Marshal(map[string]any{
+		"hookSpecificOutput": map[string]any{
+			"hookEventName": "PreToolUse",
+			"decision": map[string]any{
+				"behavior": "block",
+				"message":  message,
+			},
 		},
 	})
 	if err != nil {
