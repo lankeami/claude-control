@@ -26,7 +26,7 @@ type hookMatcher struct {
 // file for a managed session. When this file exists, the PreToolUse hook
 // blocks non-Skill tool calls until the Skill tool is invoked.
 func SkillEnforcementFlagPath(sessionID string) string {
-	return filepath.Join(SessionDir(sessionID), "skill_enforcement.flag")
+	return filepath.Join(SessionDir(sessionID), "skill-enforcement.flag")
 }
 
 // WriteSessionSettings generates a Claude Code settings file for a managed
@@ -88,14 +88,6 @@ func WriteSessionSettings(dir, binaryPath, sessionID string, port int, allowedTo
 		return "", err
 	}
 	return path, nil
-}
-
-// SkillEnforcementFlagPath returns the path to the flag file that, when
-// present, tells the PreToolUse catch-all hook to invoke the Go binary for
-// skill enforcement. Each session gets its own flag file so enforcement in
-// one session does not affect others.
-func SkillEnforcementFlagPath(sessionID string) string {
-	return filepath.Join(SessionDir(sessionID), "skill-enforcement.flag")
 }
 
 // SessionDir returns the per-session scratch directory for generated files
