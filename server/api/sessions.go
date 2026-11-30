@@ -90,6 +90,30 @@ func (s *Server) handleUpdateSessionName(w http.ResponseWriter, r *http.Request)
 	json.NewEncoder(w).Encode(session)
 }
 
+type enforcementModeRequest struct {
+	Mode string `json:"mode"`
+}
+
+func (s *Server) handleUpdateSkillEnforcementMode(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req enforcementModeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		return
+	}
+	if err := s.store.SetSkillEnforcementMode(id, req.Mode); err != nil {
+		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadRequest)
+		return
+	}
+	session, err := s.store.GetSessionByID(id)
+	if err != nil {
+		http.Error(w, `{"error":"internal"}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(session)
+}
+
 func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 

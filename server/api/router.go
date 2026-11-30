@@ -94,6 +94,7 @@ func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath strin
 	apiMux.HandleFunc("PUT /api/sessions/{id}/archive", s.handleSetArchived)
 	apiMux.HandleFunc("DELETE /api/sessions/{id}", s.handleDeleteSession)
 	apiMux.HandleFunc("PUT /api/sessions/{id}/name", s.handleUpdateSessionName)
+	apiMux.HandleFunc("PUT /api/sessions/{id}/skill-enforcement-mode", s.handleUpdateSkillEnforcementMode)
 
 	// Prompt endpoints
 	apiMux.HandleFunc("POST /api/prompts", s.handleCreatePrompt)

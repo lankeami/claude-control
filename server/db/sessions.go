@@ -291,6 +291,30 @@ func (s *Store) UpdateSessionModel(id, model string) error {
 	return err
 }
 
+// validEnforcementModes is the set of accepted values for skill_enforcement_mode.
+var validEnforcementModes = map[string]bool{
+	"structural": true,
+	"prompt":     true,
+	"off":        true,
+}
+
+func (s *Store) GetSkillEnforcementMode(id string) (string, error) {
+	var mode string
+	err := s.db.QueryRow("SELECT COALESCE(skill_enforcement_mode, 'structural') FROM sessions WHERE id = ? AND deleted_at IS NULL", id).Scan(&mode)
+	if err != nil {
+		return "", fmt.Errorf("get skill enforcement mode: %w", err)
+	}
+	return mode, nil
+}
+
+func (s *Store) SetSkillEnforcementMode(id, mode string) error {
+	if !validEnforcementModes[mode] {
+		return fmt.Errorf("invalid skill enforcement mode %q: must be structural, prompt, or off", mode)
+	}
+	_, err := s.db.Exec("UPDATE sessions SET skill_enforcement_mode = ? WHERE id = ? AND deleted_at IS NULL", mode, id)
+	return err
+}
+
 func (s *Store) UpdateSessionName(id, name string) error {
 	res, err := s.db.Exec("UPDATE sessions SET name = ? WHERE id = ?", name, id)
 	if err != nil {
@@ -372,20 +396,6 @@ func (s *Store) DeleteSession(id string) error {
 type RecentDir struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
-}
-
-func (s *Store) GetSkillEnforcementMode(id string) (string, error) {
-	var mode string
-	err := s.db.QueryRow("SELECT COALESCE(skill_enforcement_mode,'structural') FROM sessions WHERE id = ? AND deleted_at IS NULL", id).Scan(&mode)
-	if err != nil {
-		return "", fmt.Errorf("get skill_enforcement_mode: %w", err)
-	}
-	return mode, nil
-}
-
-func (s *Store) SetSkillEnforcementMode(id, mode string) error {
-	_, err := s.db.Exec("UPDATE sessions SET skill_enforcement_mode = ? WHERE id = ? AND deleted_at IS NULL", mode, id)
-	return err
 }
 
 func (s *Store) RecentDirectories(limit int) ([]RecentDir, error) {

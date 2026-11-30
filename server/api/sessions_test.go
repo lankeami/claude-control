@@ -92,6 +92,61 @@ func TestRegisterSessionInstanceValidation(t *testing.T) {
 	}
 }
 
+func TestUpdateSkillEnforcementMode(t *testing.T) {
+	ts, store := newTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/enforce-api", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	// Default should be structural
+	got, _ := store.GetSkillEnforcementMode(sess.ID)
+	if got != "structural" {
+		t.Fatalf("default enforcement mode=%q, want structural", got)
+	}
+
+	// PUT to change to 'prompt'
+	req := authReq("PUT", ts.URL+"/api/sessions/"+sess.ID+"/skill-enforcement-mode", map[string]string{"mode": "prompt"})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+
+	var result db.Session
+	json.NewDecoder(resp.Body).Decode(&result)
+	if result.SkillEnforcementMode != "prompt" {
+		t.Errorf("response enforcement mode=%q, want prompt", result.SkillEnforcementMode)
+	}
+
+	// Verify DB was updated
+	got, _ = store.GetSkillEnforcementMode(sess.ID)
+	if got != "prompt" {
+		t.Errorf("DB enforcement mode=%q, want prompt", got)
+	}
+}
+
+func TestUpdateSkillEnforcementMode_InvalidMode(t *testing.T) {
+	ts, store := newTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/enforce-invalid", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	req := authReq("PUT", ts.URL+"/api/sessions/"+sess.ID+"/skill-enforcement-mode", map[string]string{"mode": "bogus"})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("expected 400 for invalid mode, got %d", resp.StatusCode)
+	}
+}
+
 func TestListSessions(t *testing.T) {
 	ts, store := newTestServer(t)
 	store.UpsertSession("mac1", "/proj/a", "")

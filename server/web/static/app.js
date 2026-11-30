@@ -1067,6 +1067,24 @@ document.addEventListener('alpine:init', () => {
       this.editingSessionName = null;
     },
 
+    async updateSkillEnforcementMode(mode) {
+      if (!this.selectedSessionId) return;
+      try {
+        const resp = await fetch(`/api/sessions/${this.selectedSessionId}/skill-enforcement-mode`, {
+          method: 'PUT',
+          headers: { 'Authorization': `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode })
+        });
+        if (resp.ok) {
+          const updated = await resp.json();
+          const idx = this.sessions.findIndex(s => s.id === this.selectedSessionId);
+          if (idx >= 0) this.sessions[idx] = updated;
+        }
+      } catch (e) {
+        console.error('update skill enforcement mode failed:', e);
+      }
+    },
+
     isRecentlyActive(session) {
       const state = session.activity_state || 'idle';
       if (state === 'working') return true;
