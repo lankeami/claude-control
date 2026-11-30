@@ -114,6 +114,114 @@ func TestSessionDirIsPerSession(t *testing.T) {
 	}
 }
 
+// TestWriteSessionSettingsPreToolUseHook verifies that WriteSessionSettings
+// produces a catch-all PreToolUse hook with a shell fast-path (flag-file guard)
+// alongside the AskUserQuestion matcher. The catch-all hook should:
+//  1. Have no matcher (applies to every tool call)
+//  2. Use a shell command that checks for a flag file first (`[ -f ... ] || exit 0`)
+//     so the Go binary is never spawned when no enforcement is active (~1ms exit)
+//  3. exec into the binary with --event pre_tool_use when the flag file exists
+func TestWriteSessionSettingsPreToolUseHook(t *testing.T) {
+	dir := t.TempDir()
+	path, err := WriteSessionSettings(dir, "/usr/local/bin/claude-controller", "sess-enforce", 8080, "", "/home/u/.cc/api.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+
+	var sf struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Type    string `json:"type"`
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &sf); err != nil {
+		t.Fatal(err)
+	}
+
+	matchers, ok := sf.Hooks["PreToolUse"]
+	if !ok {
+		t.Fatalf("PreToolUse hook missing entirely: %s", data)
+	}
+
+	// There must be at least two PreToolUse entries: the AskUserQuestion
+	// matcher and the catch-all enforcement hook.
+	if len(matchers) < 2 {
+		t.Fatalf("PreToolUse has %d entries, want at least 2 (AskUserQuestion + catch-all): %s", len(matchers), data)
+	}
+
+	// Find the AskUserQuestion matcher and the catch-all (no matcher).
+	var askFound, catchAllFound bool
+	for _, m := range matchers {
+		if m.Matcher == "AskUserQuestion" {
+			askFound = true
+			if len(m.Hooks) < 1 || !strings.Contains(m.Hooks[0].Command, "--event question") {
+				t.Errorf("AskUserQuestion hook missing --event question: %v", m.Hooks)
+			}
+			continue
+		}
+		if m.Matcher == "" {
+			catchAllFound = true
+			if len(m.Hooks) < 1 {
+				t.Fatalf("catch-all PreToolUse has no hooks: %s", data)
+			}
+			cmd := m.Hooks[0].Command
+
+			// Shell fast-path: must check for flag file before spawning Go binary.
+			if !strings.Contains(cmd, "[ -f") {
+				t.Errorf("catch-all PreToolUse hook missing shell fast-path guard ([ -f ...): %s", cmd)
+			}
+			if !strings.Contains(cmd, "exit 0") {
+				t.Errorf("catch-all PreToolUse hook missing early exit when no flag: %s", cmd)
+			}
+
+			// Must include the session ID in the flag file path so each
+			// session's enforcement is independent.
+			if !strings.Contains(cmd, "sess-enforce") {
+				t.Errorf("catch-all PreToolUse hook flag path missing session ID: %s", cmd)
+			}
+
+			// Must exec into the binary with --event pre_tool_use.
+			if !strings.Contains(cmd, "--event pre_tool_use") {
+				t.Errorf("catch-all PreToolUse hook missing --event pre_tool_use: %s", cmd)
+			}
+
+			// Must reference the binary path.
+			if !strings.Contains(cmd, "claude-controller") {
+				t.Errorf("catch-all PreToolUse hook missing binary path: %s", cmd)
+			}
+
+			// Must include standard hook-signal args.
+			if !strings.Contains(cmd, "--session-id sess-enforce") {
+				t.Errorf("catch-all PreToolUse hook missing --session-id: %s", cmd)
+			}
+			if !strings.Contains(cmd, "--port 8080") {
+				t.Errorf("catch-all PreToolUse hook missing --port: %s", cmd)
+			}
+
+			// Must propagate --key-file when provided.
+			if !strings.Contains(cmd, "--key-file") {
+				t.Errorf("catch-all PreToolUse hook missing --key-file: %s", cmd)
+			}
+
+			if m.Hooks[0].Type != "command" {
+				t.Errorf("catch-all PreToolUse hook type = %q, want command", m.Hooks[0].Type)
+			}
+			continue
+		}
+	}
+
+	if !askFound {
+		t.Errorf("PreToolUse missing AskUserQuestion matcher entry: %s", data)
+	}
+	if !catchAllFound {
+		t.Errorf("PreToolUse missing catch-all (no matcher) entry: %s", data)
+	}
+}
+
 func TestWriteSessionSettingsQuestionHook(t *testing.T) {
 	dir := t.TempDir()
 	path, err := WriteSessionSettings(dir, "/usr/local/bin/claude-controller", "sess-q", 9999, "", "")
@@ -133,14 +241,22 @@ func TestWriteSessionSettingsQuestionHook(t *testing.T) {
 		t.Fatal(err)
 	}
 	matchers, ok := sf.Hooks["PreToolUse"]
-	if !ok || len(matchers) != 1 {
+	if !ok || len(matchers) < 1 {
 		t.Fatalf("missing PreToolUse hook: %s", data)
 	}
-	if matchers[0].Matcher != "AskUserQuestion" {
-		t.Errorf("PreToolUse matcher = %q, want AskUserQuestion", matchers[0].Matcher)
+	// Find the AskUserQuestion entry (may not be first due to catch-all).
+	var askIdx = -1
+	for i, m := range matchers {
+		if m.Matcher == "AskUserQuestion" {
+			askIdx = i
+			break
+		}
 	}
-	if len(matchers[0].Hooks) != 1 || !strings.Contains(matchers[0].Hooks[0].Command, "--event question") {
-		t.Errorf("PreToolUse hook command = %v", matchers[0].Hooks)
+	if askIdx < 0 {
+		t.Fatalf("PreToolUse missing AskUserQuestion matcher: %s", data)
+	}
+	if len(matchers[askIdx].Hooks) != 1 || !strings.Contains(matchers[askIdx].Hooks[0].Command, "--event question") {
+		t.Errorf("PreToolUse hook command = %v", matchers[askIdx].Hooks)
 	}
 	// The lifecycle hooks must not gain a matcher (they apply to all events).
 	if m := sf.Hooks["Stop"]; len(m) != 1 || m[0].Matcher != "" {
