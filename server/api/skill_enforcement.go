@@ -113,49 +113,83 @@ func skillNamesForCWD(cwd string) []string {
 // CleanTranslation converts a /skillname invocation into a natural-language
 // instruction that asks the model to call the Skill tool, without using
 // language that triggers prompt-injection detection.
-//
-// TODO(step 4): implement — currently returns empty string to fail tests.
 func CleanTranslation(skillName, args string) string {
-	return ""
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf("The user typed /%s", skillName))
+	if args != "" {
+		b.WriteString(fmt.Sprintf(" %s", args))
+	}
+	b.WriteString(". ")
+	b.WriteString(fmt.Sprintf("Please invoke Skill(\"%s\")", skillName))
+	if args != "" {
+		b.WriteString(fmt.Sprintf(" with args %q", args))
+	}
+	b.WriteString(" to handle this request.")
+	return b.String()
 }
 
 // SkillEnforcementFlagPath returns the path to the flag file used by the
 // PreToolUse hook to know when structural enforcement is active for a session.
-//
-// TODO(step 4): implement — currently returns empty string to fail tests.
 func SkillEnforcementFlagPath(sessionID string) string {
-	return ""
+	return filepath.Join(sessionDir(sessionID), "skill-enforcement.flag")
+}
+
+// sessionDir returns the per-session scratch directory, matching the layout
+// used by managed/settings.go.
+func sessionDir(sessionID string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "claude-controller", "sessions", sessionID)
+	}
+	return filepath.Join(home, ".claude-controller", "sessions", sessionID)
 }
 
 // WriteSkillEnforcementFlag creates the flag file for a session, recording
 // which skill is expected.
-//
-// TODO(step 4): implement
 func WriteSkillEnforcementFlag(sessionID, skillName string) error {
-	return fmt.Errorf("not implemented")
+	flagPath := SkillEnforcementFlagPath(sessionID)
+	dir := filepath.Dir(flagPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create session dir: %w", err)
+	}
+	return os.WriteFile(flagPath, []byte(skillName), 0600)
 }
 
 // ReadSkillEnforcementFlag reads the skill name from the flag file for a
 // session. Returns ("", nil) if the flag file does not exist.
-//
-// TODO(step 4): implement
 func ReadSkillEnforcementFlag(sessionID string) (string, error) {
-	return "", fmt.Errorf("not implemented")
+	data, err := os.ReadFile(SkillEnforcementFlagPath(sessionID))
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(data)), nil
 }
 
 // DeleteSkillEnforcementFlag removes the flag file for a session.
-//
-// TODO(step 4): implement
 func DeleteSkillEnforcementFlag(sessionID string) error {
-	return fmt.Errorf("not implemented")
+	err := os.Remove(SkillEnforcementFlagPath(sessionID))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
 }
 
 // ApplySkillEnforcement applies the enforcement mode logic:
 //   - "structural": translate the message cleanly and write a flag file
 //   - "prompt": translate the message cleanly but do not write a flag file
 //   - "off": return the original message unchanged
-//
-// TODO(step 4): implement — currently returns empty string to fail tests.
 func ApplySkillEnforcement(mode, skillName, args, originalMessage, sessionID string) string {
-	return ""
+	switch mode {
+	case "structural":
+		// Write the flag file so the PreToolUse hook can enforce tool ordering
+		_ = WriteSkillEnforcementFlag(sessionID, skillName)
+		return CleanTranslation(skillName, args)
+	case "prompt":
+		return CleanTranslation(skillName, args)
+	default: // "off" or unknown
+		return originalMessage
+	}
 }
