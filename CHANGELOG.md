@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+- [5912b22](https://github.com/lankeami/claude-control/commit/5912b223daed43d557bfd5666c7d2127da977317) test: add failing tests for clean skill enforcement translation (#362)
+  TDD red phase for issue #362 step 3: write failing tests that verify CleanTranslation produces natural language without injection-flagged words (MANDATORY, non-negotiable, MUST, etc.), and that the three enforcement modes (structural/prompt/off) behave correctly.
 - [0a3cca7](https://github.com/lankeami/claude-control/commit/0a3cca7904504a86c0fbcce2f8caa6b45b9f55ea) feat: add skill_enforcement_mode column to sessions table
   Add a new `skill_enforcement_mode` TEXT column (default 'off') to the sessions table, with migration, rebuild schema, Session struct field, scan support, and UpdateSkillEnforcementMode setter. Tests cover default value for managed/hook sessions, getter/setter round-trip, and pre-migration row COALESCE fallback.
 
