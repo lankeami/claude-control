@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30
+
+- [c36f2a4](https://github.com/lankeami/claude-control/commit/c36f2a45c6dcfd4f14db7d83362ecf4f60bddeaf) feat: add RunPreToolUse hook for skill enforcement in hooksignal (#362)
+  Add RunPreToolUse function and 5 tests covering the PreToolUse hook that enforces skill invocation in managed sessions: - Blocks non-Skill tools when flag file exists (deny decision to stdout) - Allows Skill tool and deletes flag file when it exists - Passes through silently when no flag file exists - Flag persists across multiple non-Skill denials - After Skill deletes flag, subsequent tools pass through
+
 ## 2026-11-27
 
 - [f08a0e4](https://github.com/lankeami/claude-control/commit/f08a0e4ce4aac52070ab98499b45778079882ebf) feat: add IsInteractiveCommand detector for managed session stdin warnings
