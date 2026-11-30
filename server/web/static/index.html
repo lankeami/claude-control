@@ -375,6 +375,18 @@
                       : 'background:var(--border); color:var(--text-muted); cursor:default; opacity:0.5;'">
               Stop
             </button>
+            <!-- Skill Enforcement Mode -->
+            <div style="display:flex; align-items:center; gap:4px; padding-left:4px; border-left:1px solid var(--border);">
+              <span style="opacity:0.7;">Skill</span>
+              <select :value="currentSession?.skill_enforcement_mode || 'structural'"
+                      @change="updateSkillEnforcementMode($event.target.value)"
+                      style="font-size:11px; padding:1px 4px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:3px; cursor:pointer;"
+                      title="Skill enforcement mode: structural blocks non-Skill tools until the skill is invoked, prompt translates cleanly without blocking, off passes through unchanged">
+                <option value="structural">Structural</option>
+                <option value="prompt">Prompt</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
             <!-- Run Workflow dropdown -->
             <div x-show="selectedSessionId && currentSession?.mode === 'managed' && workflows.length > 0" style="position:relative;display:inline-block" x-cloak>
               <button @click="$refs.wfDropdown.style.display = $refs.wfDropdown.style.display === 'block' ? 'none' : 'block'"

@@ -1157,3 +1157,237 @@ func drainBroadcasts(ch <-chan string, timeout time.Duration) []string {
 		}
 	}
 }
+
+// createSkillDir creates a skill directory structure under cwd so that
+// skillNamesForCWD finds it. Returns the skill name.
+func createSkillDir(t *testing.T, cwd, skillName string) {
+	t.Helper()
+	skillDir := filepath.Join(cwd, ".claude", "skills", skillName)
+	if err := os.MkdirAll(skillDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	content := fmt.Sprintf("---\nname: %s\n---\nBody", skillName)
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestInteractiveSkillEnforcementStructural verifies that when a session has
+// enforcement mode "structural" and the user sends /skillname, the prompt is
+// translated via CleanTranslation and a flag file is written.
+func TestInteractiveSkillEnforcementStructural(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	cwd := t.TempDir()
+	createSkillDir(t, cwd, "autoship")
+
+	sess, err := store.CreateManagedSession(cwd, `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Set enforcement mode to structural (the default, but be explicit)
+	if err := store.SetSkillEnforcementMode(sess.ID, "structural"); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := sendMessage(ts, sess.ID, "/autoship #352")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	// Wait for the prompt to be typed
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(mock.SentPromptsCopy()) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	prompts := mock.SentPromptsCopy()
+	if len(prompts) == 0 {
+		t.Fatal("no prompt was sent")
+	}
+
+	// The sent prompt should be a clean translation, not the original
+	sentPrompt := prompts[0]
+	if sentPrompt == "/autoship #352" {
+		t.Error("structural mode should translate the prompt, but got original message")
+	}
+	if !strings.Contains(sentPrompt, `Skill("autoship")`) {
+		t.Errorf("structural mode prompt missing Skill() call: %q", sentPrompt)
+	}
+	if !strings.Contains(sentPrompt, "#352") {
+		t.Errorf("structural mode prompt missing args: %q", sentPrompt)
+	}
+
+	// A flag file should have been created
+	flagPath := SkillEnforcementFlagPath(sess.ID)
+	if _, err := os.Stat(flagPath); os.IsNotExist(err) {
+		t.Error("structural mode should create a flag file")
+	}
+
+	// Cleanup
+	mock.SignalStop(sess.ID)
+	os.Remove(flagPath)
+}
+
+// TestInteractiveSkillEnforcementPromptOnly verifies that when a session has
+// enforcement mode "prompt", the prompt is translated but no flag file is written.
+func TestInteractiveSkillEnforcementPromptOnly(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	cwd := t.TempDir()
+	createSkillDir(t, cwd, "autoship")
+
+	sess, err := store.CreateManagedSession(cwd, `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetSkillEnforcementMode(sess.ID, "prompt"); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := sendMessage(ts, sess.ID, "/autoship #352")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(mock.SentPromptsCopy()) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	prompts := mock.SentPromptsCopy()
+	if len(prompts) == 0 {
+		t.Fatal("no prompt was sent")
+	}
+
+	sentPrompt := prompts[0]
+	if sentPrompt == "/autoship #352" {
+		t.Error("prompt mode should translate the prompt, but got original message")
+	}
+	if !strings.Contains(sentPrompt, `Skill("autoship")`) {
+		t.Errorf("prompt mode prompt missing Skill() call: %q", sentPrompt)
+	}
+
+	// No flag file should exist in prompt mode
+	flagPath := SkillEnforcementFlagPath(sess.ID)
+	if _, err := os.Stat(flagPath); err == nil {
+		t.Error("prompt mode should NOT create a flag file")
+		os.Remove(flagPath)
+	}
+
+	mock.SignalStop(sess.ID)
+}
+
+// TestInteractiveSkillEnforcementOff verifies that when enforcement mode is
+// "off", the original message passes through to the prompt unchanged.
+func TestInteractiveSkillEnforcementOff(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	cwd := t.TempDir()
+	createSkillDir(t, cwd, "autoship")
+
+	sess, err := store.CreateManagedSession(cwd, `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetSkillEnforcementMode(sess.ID, "off"); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := sendMessage(ts, sess.ID, "/autoship #352")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(mock.SentPromptsCopy()) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	prompts := mock.SentPromptsCopy()
+	if len(prompts) == 0 {
+		t.Fatal("no prompt was sent")
+	}
+
+	// In off mode, the original message should pass through unchanged
+	sentPrompt := prompts[0]
+	if sentPrompt != "/autoship #352" {
+		t.Errorf("off mode should pass original message unchanged, got %q", sentPrompt)
+	}
+
+	// No flag file should exist in off mode
+	flagPath := SkillEnforcementFlagPath(sess.ID)
+	if _, err := os.Stat(flagPath); err == nil {
+		t.Error("off mode should NOT create a flag file")
+		os.Remove(flagPath)
+	}
+
+	mock.SignalStop(sess.ID)
+}
+
+// TestInteractiveNonSkillMessagePassesThrough verifies that a plain text
+// message (not a skill invocation) is passed through unchanged regardless
+// of enforcement mode.
+func TestInteractiveNonSkillMessagePassesThrough(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	cwd := t.TempDir()
+	createSkillDir(t, cwd, "autoship")
+
+	sess, err := store.CreateManagedSession(cwd, `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Even in structural mode, non-skill messages must pass through unchanged
+	if err := store.SetSkillEnforcementMode(sess.ID, "structural"); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := sendMessage(ts, sess.ID, "fix the bug please")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(mock.SentPromptsCopy()) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	prompts := mock.SentPromptsCopy()
+	if len(prompts) == 0 {
+		t.Fatal("no prompt was sent")
+	}
+
+	if prompts[0] != "fix the bug please" {
+		t.Errorf("non-skill message should pass through unchanged, got %q", prompts[0])
+	}
+
+	// No flag file for non-skill messages
+	flagPath := SkillEnforcementFlagPath(sess.ID)
+	if _, err := os.Stat(flagPath); err == nil {
+		t.Error("non-skill message should NOT create a flag file")
+		os.Remove(flagPath)
+	}
+
+	mock.SignalStop(sess.ID)
+}

@@ -34,9 +34,10 @@ type Session struct {
 	Model                  string    `json:"model,omitempty"`
 	Agent                  string    `json:"agent"`
 	WorktreeCWD            string    `json:"worktree_cwd,omitempty"`
+	SkillEnforcementMode   string    `json:"skill_enforcement_mode"`
 }
 
-const sessionColumns = `id, computer_name, project_path, COALESCE(transcript_path,''), status, created_at, last_seen_at, archived, mode, COALESCE(cwd,''), COALESCE(allowed_tools,''), max_turns, max_budget_usd, initialized, COALESCE(claude_session_id,''), max_continuations, COALESCE(activity_state,'idle'), turn_count, COALESCE(name,''), compact_every_n_continues, COALESCE(model,''), COALESCE(agent,'claude'), COALESCE(worktree_cwd,'')`
+const sessionColumns = `id, computer_name, project_path, COALESCE(transcript_path,''), status, created_at, last_seen_at, archived, mode, COALESCE(cwd,''), COALESCE(allowed_tools,''), max_turns, max_budget_usd, initialized, COALESCE(claude_session_id,''), max_continuations, COALESCE(activity_state,'idle'), turn_count, COALESCE(name,''), compact_every_n_continues, COALESCE(model,''), COALESCE(agent,'claude'), COALESCE(worktree_cwd,''), COALESCE(skill_enforcement_mode,'structural')`
 
 func scanSession(scanner interface{ Scan(...interface{}) error }) (Session, error) {
 	var sess Session
@@ -47,7 +48,7 @@ func scanSession(scanner interface{ Scan(...interface{}) error }) (Session, erro
 		&sess.Mode, &sess.CWD, &sess.AllowedTools, &sess.MaxTurns, &sess.MaxBudgetUSD, &initialized,
 		&sess.ClaudeSessionID, &sess.MaxContinuations, &sess.ActivityState,
 		&sess.TurnCount, &sess.Name, &sess.CompactEveryNContinues, &sess.Model,
-		&sess.Agent, &sess.WorktreeCWD,
+		&sess.Agent, &sess.WorktreeCWD, &sess.SkillEnforcementMode,
 	)
 	if err != nil {
 		return sess, err
@@ -280,8 +281,37 @@ func (s *Store) ClearWorktreeCWD(id string) error {
 	return err
 }
 
+func (s *Store) UpdateSkillEnforcementMode(id, mode string) error {
+	_, err := s.db.Exec("UPDATE sessions SET skill_enforcement_mode = ? WHERE id = ? AND deleted_at IS NULL", mode, id)
+	return err
+}
+
 func (s *Store) UpdateSessionModel(id, model string) error {
 	_, err := s.db.Exec("UPDATE sessions SET model = ? WHERE id = ?", model, id)
+	return err
+}
+
+// validEnforcementModes is the set of accepted values for skill_enforcement_mode.
+var validEnforcementModes = map[string]bool{
+	"structural": true,
+	"prompt":     true,
+	"off":        true,
+}
+
+func (s *Store) GetSkillEnforcementMode(id string) (string, error) {
+	var mode string
+	err := s.db.QueryRow("SELECT COALESCE(skill_enforcement_mode, 'structural') FROM sessions WHERE id = ? AND deleted_at IS NULL", id).Scan(&mode)
+	if err != nil {
+		return "", fmt.Errorf("get skill enforcement mode: %w", err)
+	}
+	return mode, nil
+}
+
+func (s *Store) SetSkillEnforcementMode(id, mode string) error {
+	if !validEnforcementModes[mode] {
+		return fmt.Errorf("invalid skill enforcement mode %q: must be structural, prompt, or off", mode)
+	}
+	_, err := s.db.Exec("UPDATE sessions SET skill_enforcement_mode = ? WHERE id = ? AND deleted_at IS NULL", mode, id)
 	return err
 }
 

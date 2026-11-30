@@ -16,6 +16,16 @@ func newTestStore(t *testing.T) *Store {
 	return store
 }
 
+// createManagedSession is a test helper that creates a managed session with defaults.
+func createManagedSession(t *testing.T, store *Store, cwd string) *Session {
+	t.Helper()
+	sess, err := store.CreateManagedSession(cwd, `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatalf("CreateManagedSession(%s): %v", cwd, err)
+	}
+	return sess
+}
+
 func TestUpsertSession(t *testing.T) {
 	store := newTestStore(t)
 
@@ -522,5 +532,89 @@ func TestSessionAgent_HookSessionsDefaultClaude(t *testing.T) {
 	}
 	if sess.Agent != "claude" {
 		t.Errorf("hook session agent=%q, want claude", sess.Agent)
+	}
+}
+
+func TestSkillEnforcementMode_DefaultStructural(t *testing.T) {
+	store := newTestStore(t)
+	sess := createManagedSession(t, store, "/tmp/enforcement-default")
+	got, err := store.GetSkillEnforcementMode(sess.ID)
+	if err != nil {
+		t.Fatalf("GetSkillEnforcementMode: %v", err)
+	}
+	if got != "structural" {
+		t.Errorf("default enforcement mode=%q, want structural", got)
+	}
+}
+
+func TestSkillEnforcementMode_HookSessionDefault(t *testing.T) {
+	store := newTestStore(t)
+
+	sess, err := store.UpsertSession("mac1", "/project/skill-enforce", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.SkillEnforcementMode != "structural" {
+		t.Errorf("hook session skill_enforcement_mode=%q, want structural", sess.SkillEnforcementMode)
+	}
+}
+
+func TestSkillEnforcementMode_SetAndGet(t *testing.T) {
+	store := newTestStore(t)
+	sess := createManagedSession(t, store, "/tmp/enforcement-set")
+
+	for _, mode := range []string{"prompt", "off", "structural"} {
+		if err := store.SetSkillEnforcementMode(sess.ID, mode); err != nil {
+			t.Fatalf("SetSkillEnforcementMode(%q): %v", mode, err)
+		}
+		got, err := store.GetSkillEnforcementMode(sess.ID)
+		if err != nil {
+			t.Fatalf("GetSkillEnforcementMode after set(%q): %v", mode, err)
+		}
+		if got != mode {
+			t.Errorf("enforcement mode=%q after set(%q)", got, mode)
+		}
+	}
+}
+
+func TestSkillEnforcementMode_InvalidModeRejected(t *testing.T) {
+	store := newTestStore(t)
+	sess := createManagedSession(t, store, "/tmp/enforcement-invalid")
+
+	err := store.SetSkillEnforcementMode(sess.ID, "bogus")
+	if err == nil {
+		t.Fatal("expected error for invalid enforcement mode, got nil")
+	}
+}
+
+func TestSkillEnforcementMode_SessionJSON(t *testing.T) {
+	store := newTestStore(t)
+	sess := createManagedSession(t, store, "/tmp/enforcement-json")
+	if err := store.SetSkillEnforcementMode(sess.ID, "prompt"); err != nil {
+		t.Fatalf("SetSkillEnforcementMode: %v", err)
+	}
+	updated, err := store.GetSessionByID(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.SkillEnforcementMode != "prompt" {
+		t.Errorf("session JSON field=%q, want prompt", updated.SkillEnforcementMode)
+	}
+}
+
+func TestSkillEnforcementMode_PreMigrationRowsDefaultStructural(t *testing.T) {
+	store := newTestStore(t)
+
+	// Simulate a pre-migration row
+	_, err := store.QueryRows("INSERT INTO sessions (id, computer_name, project_path, mode, cwd, status) VALUES ('legacy-skill-id', '__managed__', '/tmp/legacy-skill', 'managed', '/tmp/legacy-skill', 'idle')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := store.GetSessionByID("legacy-skill-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.SkillEnforcementMode != "structural" {
+		t.Errorf("legacy row skill_enforcement_mode=%q, want structural", sess.SkillEnforcementMode)
 	}
 }

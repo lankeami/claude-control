@@ -287,3 +287,43 @@ func TestSwitchToPullBranchUsesShellNotPrompt(t *testing.T) {
 		t.Error("switchToPullBranch must fetch and checkout the PR branch (issue #337)")
 	}
 }
+
+// Issue #362: the enforcement mode toggle must appear in the managed session header.
+func TestSkillEnforcementModeToggleInUI(t *testing.T) {
+	data, err := fs.ReadFile(staticFiles, "static/index.html")
+	if err != nil {
+		t.Fatal("failed to read index.html:", err)
+	}
+	html := string(data)
+
+	// The HTML must contain a select with enforcement mode options
+	if !strings.Contains(html, "skill_enforcement_mode") {
+		t.Error("expected index.html to reference skill_enforcement_mode")
+	}
+	if !strings.Contains(html, `value="structural"`) {
+		t.Error("expected Structural option in enforcement mode toggle")
+	}
+	if !strings.Contains(html, `value="prompt"`) {
+		t.Error("expected Prompt option in enforcement mode toggle")
+	}
+	if !strings.Contains(html, `value="off"`) {
+		t.Error("expected Off option in enforcement mode toggle")
+	}
+	if !strings.Contains(html, "updateSkillEnforcementMode") {
+		t.Error("expected updateSkillEnforcementMode handler in HTML")
+	}
+
+	// The app.js must contain the fetch call
+	jsData, err := fs.ReadFile(staticFiles, "static/app.js")
+	if err != nil {
+		t.Fatal("failed to read app.js:", err)
+	}
+	js := string(jsData)
+
+	if !strings.Contains(js, "updateSkillEnforcementMode") {
+		t.Error("expected updateSkillEnforcementMode function in app.js")
+	}
+	if !strings.Contains(js, "/skill-enforcement-mode") {
+		t.Error("expected skill-enforcement-mode API call in app.js")
+	}
+}

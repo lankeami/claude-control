@@ -236,6 +236,127 @@ func TestRunPermissionRequestUnknownDecisionWritesNothing(t *testing.T) {
 	}
 }
 
+// --- RunPreToolUse tests ---
+
+func TestRunPreToolUseBlocksNonSkillWhenFlagExists(t *testing.T) {
+	flagPath := filepath.Join(t.TempDir(), "skill_enforcement.flag")
+	os.WriteFile(flagPath, []byte("deploy"), 0600)
+
+	stdin := strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"ls"}}`)
+	var stdout strings.Builder
+	if err := RunPreToolUse(flagPath, stdin, &stdout); err != nil {
+		t.Fatal(err)
+	}
+
+	// Flag file must still exist (not consumed until Skill is called).
+	if _, err := os.Stat(flagPath); os.IsNotExist(err) {
+		t.Error("flag file should still exist after blocking a non-Skill tool")
+	}
+
+	var out hookDecisionOutput
+	if err := json.Unmarshal([]byte(stdout.String()), &out); err != nil {
+		t.Fatalf("stdout not valid JSON: %v: %s", err, stdout.String())
+	}
+	if out.HookSpecificOutput.HookEventName != "PreToolUse" {
+		t.Errorf("hookEventName = %s, want PreToolUse", out.HookSpecificOutput.HookEventName)
+	}
+	if out.HookSpecificOutput.Decision.Behavior != "block" {
+		t.Errorf("behavior = %s, want block", out.HookSpecificOutput.Decision.Behavior)
+	}
+	if out.HookSpecificOutput.Decision.Message == "" {
+		t.Error("block decision should include a message")
+	}
+}
+
+func TestRunPreToolUseAllowsSkillAndDeletesFlag(t *testing.T) {
+	flagPath := filepath.Join(t.TempDir(), "skill_enforcement.flag")
+	os.WriteFile(flagPath, []byte("deploy"), 0600)
+
+	stdin := strings.NewReader(`{"tool_name":"Skill","tool_input":{"skill":"deploy"}}`)
+	var stdout strings.Builder
+	if err := RunPreToolUse(flagPath, stdin, &stdout); err != nil {
+		t.Fatal(err)
+	}
+
+	// Flag file must be deleted after Skill tool is allowed.
+	if _, err := os.Stat(flagPath); !os.IsNotExist(err) {
+		t.Error("flag file should be deleted after allowing Skill tool")
+	}
+
+	// Should write nothing (pass through / allow by silence).
+	if stdout.Len() != 0 {
+		t.Errorf("stdout should be empty when allowing Skill (pass through), got: %s", stdout.String())
+	}
+}
+
+func TestRunPreToolUsePassesThroughWhenNoFlag(t *testing.T) {
+	flagPath := filepath.Join(t.TempDir(), "nonexistent.flag")
+
+	stdin := strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"ls"}}`)
+	var stdout strings.Builder
+	if err := RunPreToolUse(flagPath, stdin, &stdout); err != nil {
+		t.Fatal(err)
+	}
+
+	// No flag file -> pass through silently.
+	if stdout.Len() != 0 {
+		t.Errorf("stdout should be empty when no flag file, got: %s", stdout.String())
+	}
+}
+
+func TestRunPreToolUseBlocksMultipleNonSkillToolsBeforeSkill(t *testing.T) {
+	flagPath := filepath.Join(t.TempDir(), "skill_enforcement.flag")
+
+	// First call: non-Skill tool -> block
+	os.WriteFile(flagPath, []byte("deploy"), 0600)
+	stdin1 := strings.NewReader(`{"tool_name":"Read","tool_input":{"file_path":"/foo"}}`)
+	var stdout1 strings.Builder
+	if err := RunPreToolUse(flagPath, stdin1, &stdout1); err != nil {
+		t.Fatal(err)
+	}
+	if stdout1.Len() == 0 {
+		t.Error("first non-Skill call should produce block output")
+	}
+
+	// Second call: another non-Skill tool -> still blocked
+	stdin2 := strings.NewReader(`{"tool_name":"Write","tool_input":{"file_path":"/foo"}}`)
+	var stdout2 strings.Builder
+	if err := RunPreToolUse(flagPath, stdin2, &stdout2); err != nil {
+		t.Fatal(err)
+	}
+	if stdout2.Len() == 0 {
+		t.Error("second non-Skill call should still produce block output")
+	}
+
+	// Third call: Skill tool -> clears flag
+	stdin3 := strings.NewReader(`{"tool_name":"Skill","tool_input":{"skill":"deploy"}}`)
+	var stdout3 strings.Builder
+	if err := RunPreToolUse(flagPath, stdin3, &stdout3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(flagPath); !os.IsNotExist(err) {
+		t.Error("flag file should be deleted after Skill")
+	}
+}
+
+func TestRunPreToolUseBlockMessageIncludesSkillName(t *testing.T) {
+	flagPath := filepath.Join(t.TempDir(), "skill_enforcement.flag")
+	os.WriteFile(flagPath, []byte("deploy"), 0600)
+
+	stdin := strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"ls"}}`)
+	var stdout strings.Builder
+	if err := RunPreToolUse(flagPath, stdin, &stdout); err != nil {
+		t.Fatal(err)
+	}
+
+	var out hookDecisionOutput
+	json.Unmarshal([]byte(stdout.String()), &out)
+	if !strings.Contains(out.HookSpecificOutput.Decision.Message, "deploy") {
+		t.Errorf("block message should reference the skill name from flag file, got: %s",
+			out.HookSpecificOutput.Decision.Message)
+	}
+}
+
 func TestRunQuestionForwardsToolInput(t *testing.T) {
 	var gotBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

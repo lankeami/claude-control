@@ -22,6 +22,13 @@ type hookMatcher struct {
 	Hooks   []hookCmd `json:"hooks"`
 }
 
+// SkillEnforcementFlagPath returns the path to the skill-enforcement flag
+// file for a managed session. When this file exists, the PreToolUse hook
+// blocks non-Skill tool calls until the Skill tool is invoked.
+func SkillEnforcementFlagPath(sessionID string) string {
+	return filepath.Join(SessionDir(sessionID), "skill-enforcement.flag")
+}
+
 // WriteSessionSettings generates a Claude Code settings file for a managed
 // interactive session: turn-lifecycle hooks pointing back at the controller
 // server, plus permission allow rules mapped from the session's allowed tools
@@ -42,13 +49,27 @@ func WriteSessionSettings(dir, binaryPath, sessionID string, port int, allowedTo
 	// PreToolUse hook is the only real-time signal that a question is up.
 	question := mk("question", 0)
 	question[0].Matcher = "AskUserQuestion"
+
+	// Catch-all PreToolUse hook with shell fast-path for skill enforcement.
+	// When no flag file exists (the common case), `test -f` exits non-zero
+	// and the shell exits 0 immediately -- no Go binary startup (~1ms).
+	// When the flag IS present (skill enforcement active), exec into the
+	// binary which decides whether to allow or block the tool call.
+	flagPath := SkillEnforcementFlagPath(sessionID)
+	preToolCmd := fmt.Sprintf("[ -f %q ] || exit 0; exec %q hook-signal --event pre_tool_use --session-id %s --port %d",
+		flagPath, binaryPath, sessionID, port)
+	if keyFilePath != "" {
+		preToolCmd += fmt.Sprintf(" --key-file %q", keyFilePath)
+	}
+	catchAll := hookMatcher{Hooks: []hookCmd{{Type: "command", Command: preToolCmd}}}
+
 	settings := map[string]any{
 		"hooks": map[string]any{
 			"SessionStart":      mk("session_start", 0),
 			"Stop":              mk("stop", 0),
 			"Notification":      mk("notification", 0),
 			"PermissionRequest": mk("permission_request", permissionRequestHookTimeout),
-			"PreToolUse":        question,
+			"PreToolUse":        append(question, catchAll),
 		},
 	}
 	var tools []string

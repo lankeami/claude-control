@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-11-30
+
+- [6ea01cd](https://github.com/lankeami/claude-control/commit/6ea01cd0adad1bef6b72179d30e632004dcc9874) feat: add skill enforcement mode toggle to web UI session settings (#362)
+  Add a session-level `skill_enforcement_mode` column (structural/prompt/off) with DB getter/setter, a PUT API endpoint, and a select dropdown in the managed session header bar. Structural mode (default) will block non-Skill tool calls via PreToolUse hook until the skill is invoked; prompt mode translates cleanly without blocking; off passes through unchanged.
+- [5c7e068](https://github.com/lankeami/claude-control/commit/5c7e068342dd57ff96144a7f3c433ef875c27cea) feat: route pre_tool_use hook-signal event to RunPreToolUse (#362)
+  Add pre_tool_use case in main.go hook-signal subcommand routing so that the shell fast-path catch-all PreToolUse hook reaches RunPreToolUse when a skill-enforcement flag file is present. The flag path is computed from the session ID via managed.SkillEnforcementFlagPath.
+- [4c8d984](https://github.com/lankeami/claude-control/commit/4c8d984b21640ae84857b9463eaa5f9c29e1b692) feat: wire skill enforcement into managed_interactive.go (#362)
+  Apply clean translation and write flag file based on session enforcement mode when a user sends a /skillname invocation in a managed interactive session.
+- [45cec2c](https://github.com/lankeami/claude-control/commit/45cec2c76bd27f53167ef4b60a4dfa69c7ad2b75) feat: add catch-all PreToolUse hook with shell fast-path for skill enforcement (#362)
+  Add SkillEnforcementFlagPath() to compute the per-session flag file path, and update WriteSessionSettings to emit a second PreToolUse hook entry (catch-all, no matcher) alongside the existing AskUserQuestion hook.
+- [d2297e5](https://github.com/lankeami/claude-control/commit/d2297e57d126de79381b0825a45de9d65c609f51) feat: add RunPreToolUse to hooksignal for skill enforcement (#362)
+  Add RunPreToolUse function that handles the pre_tool_use hook event for structural skill enforcement. When a flag file exists, non-Skill tool calls are blocked with a message directing the model to call the Skill tool first. When Skill is called, the flag file is deleted (enforcement satisfied) and execution passes through. No flag file means pass-through (the normal case for sessions without enforcement).
+- [5912b22](https://github.com/lankeami/claude-control/commit/5912b223daed43d557bfd5666c7d2127da977317) test: add failing tests for clean skill enforcement translation (#362)
+  TDD red phase for issue #362 step 3: write failing tests that verify CleanTranslation produces natural language without injection-flagged words (MANDATORY, non-negotiable, MUST, etc.), and that the three enforcement modes (structural/prompt/off) behave correctly.
+- [1de10f5](https://github.com/lankeami/claude-control/commit/1de10f5f08cbf3eb30b063d66929bef14972ed2a) feat: add CleanTranslation and flag file management for skill enforcement (#362)
+  Rewrite skill_enforcement.go with: - CleanTranslation(skillName, args): converts /skillname invocations into natural-language Skill() call instructions without injection-flagged language (no MANDATORY/non-negotiable/MUST/DO NOT SKIP) - Flag file write/read/delete functions using managed.SessionDir for consistent per-session path layout - ApplySkillEnforcement: three-mode dispatch (structural/prompt/off) - Preserved ParseSkillInvocation and skillNamesForCWD from original
+- [3a997d2](https://github.com/lankeami/claude-control/commit/3a997d2573f8334a14dc25cb999f4592bb0d45d0) feat: add skill_enforcement_mode column to sessions table with getter/setter
+  Add TEXT NOT NULL DEFAULT 'structural' column to sessions table for configuring skill enforcement behavior per session. Includes: - Migration (ALTER TABLE ADD COLUMN) - Session struct field + scan/column updates - GetSkillEnforcementMode/SetSkillEnforcementMode store methods - COALESCE fallback for pre-migration rows - Rebuild table definition updated for consistency - Tests covering default values, getter/setter round-trip, hook sessions, and pre-migration row handling
+
 ## 2026-11-27
 
 - [f08a0e4](https://github.com/lankeami/claude-control/commit/f08a0e4ce4aac52070ab98499b45778079882ebf) feat: add IsInteractiveCommand detector for managed session stdin warnings
