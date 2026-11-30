@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30
+
+- [0a3cca7](https://github.com/lankeami/claude-control/commit/0a3cca7904504a86c0fbcce2f8caa6b45b9f55ea) feat: add skill_enforcement_mode column to sessions table
+  Add a new `skill_enforcement_mode` TEXT column (default 'off') to the sessions table, with migration, rebuild schema, Session struct field, scan support, and UpdateSkillEnforcementMode setter. Tests cover default value for managed/hook sessions, getter/setter round-trip, and pre-migration row COALESCE fallback.
+
 ## 2026-11-27
 
 - [f08a0e4](https://github.com/lankeami/claude-control/commit/f08a0e4ce4aac52070ab98499b45778079882ebf) feat: add IsInteractiveCommand detector for managed session stdin warnings
