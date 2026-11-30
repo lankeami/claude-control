@@ -524,3 +524,86 @@ func TestSessionAgent_HookSessionsDefaultClaude(t *testing.T) {
 		t.Errorf("hook session agent=%q, want claude", sess.Agent)
 	}
 }
+
+func TestSkillEnforcementMode_DefaultOff(t *testing.T) {
+	store := newTestStore(t)
+
+	// Managed session should default to "off"
+	sess, err := store.CreateManagedSession("/tmp/skill-enf-default", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.SkillEnforcementMode != "off" {
+		t.Errorf("managed session SkillEnforcementMode=%q, want off", sess.SkillEnforcementMode)
+	}
+
+	// Hook session should default to "off"
+	hookSess, err := store.UpsertSession("mac1", "/project/skill-enf", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hookSess.SkillEnforcementMode != "off" {
+		t.Errorf("hook session SkillEnforcementMode=%q, want off", hookSess.SkillEnforcementMode)
+	}
+}
+
+func TestSkillEnforcementMode_GetterSetter(t *testing.T) {
+	store := newTestStore(t)
+
+	sess, err := store.CreateManagedSession("/tmp/skill-enf-setter", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Set to "warn"
+	if err := store.UpdateSkillEnforcementMode(sess.ID, "warn"); err != nil {
+		t.Fatalf("set warn: %v", err)
+	}
+	got, err := store.GetSessionByID(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SkillEnforcementMode != "warn" {
+		t.Errorf("after set warn: SkillEnforcementMode=%q, want warn", got.SkillEnforcementMode)
+	}
+
+	// Set to "enforce"
+	if err := store.UpdateSkillEnforcementMode(sess.ID, "enforce"); err != nil {
+		t.Fatalf("set enforce: %v", err)
+	}
+	got, err = store.GetSessionByID(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SkillEnforcementMode != "enforce" {
+		t.Errorf("after set enforce: SkillEnforcementMode=%q, want enforce", got.SkillEnforcementMode)
+	}
+
+	// Set back to "off"
+	if err := store.UpdateSkillEnforcementMode(sess.ID, "off"); err != nil {
+		t.Fatalf("set off: %v", err)
+	}
+	got, err = store.GetSessionByID(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SkillEnforcementMode != "off" {
+		t.Errorf("after set off: SkillEnforcementMode=%q, want off", got.SkillEnforcementMode)
+	}
+}
+
+func TestSkillEnforcementMode_PreMigrationRowsDefaultOff(t *testing.T) {
+	store := newTestStore(t)
+	// Simulate a pre-migration row by inserting without the skill_enforcement_mode column
+	_, err := store.QueryRows("INSERT INTO sessions (id, computer_name, project_path, mode, cwd, status) VALUES ('legacy-skill-enf', '__managed__', '/tmp/legacy-skill', 'managed', '/tmp/legacy-skill', 'idle')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := store.GetSessionByID("legacy-skill-enf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.SkillEnforcementMode != "off" {
+		t.Errorf("legacy row SkillEnforcementMode=%q, want off", sess.SkillEnforcementMode)
+	}
+}
