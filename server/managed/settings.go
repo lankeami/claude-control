@@ -42,13 +42,28 @@ func WriteSessionSettings(dir, binaryPath, sessionID string, port int, allowedTo
 	// PreToolUse hook is the only real-time signal that a question is up.
 	question := mk("question", 0)
 	question[0].Matcher = "AskUserQuestion"
+
+	// Catch-all PreToolUse hook for skill enforcement. Uses a shell
+	// fast-path: check if the enforcement flag file exists before spawning
+	// the Go binary. When no flag file is present (the normal case), the
+	// shell exits in ~1ms with no process overhead.
+	flagPath := SkillEnforcementFlagPath(sessionID)
+	enforcementCmd := fmt.Sprintf("[ -f %q ] || exit 0; exec %q hook-signal --event pre_tool_use --session-id %s --port %d",
+		flagPath, binaryPath, sessionID, port)
+	if keyFilePath != "" {
+		enforcementCmd += fmt.Sprintf(" --key-file %q", keyFilePath)
+	}
+	catchAll := hookMatcher{Hooks: []hookCmd{{Type: "command", Command: enforcementCmd}}}
+
+	preToolUse := append(question, catchAll)
+
 	settings := map[string]any{
 		"hooks": map[string]any{
 			"SessionStart":      mk("session_start", 0),
 			"Stop":              mk("stop", 0),
 			"Notification":      mk("notification", 0),
 			"PermissionRequest": mk("permission_request", permissionRequestHookTimeout),
-			"PreToolUse":        question,
+			"PreToolUse":        preToolUse,
 		},
 	}
 	var tools []string
@@ -67,6 +82,14 @@ func WriteSessionSettings(dir, binaryPath, sessionID string, port int, allowedTo
 		return "", err
 	}
 	return path, nil
+}
+
+// SkillEnforcementFlagPath returns the path to the flag file that, when
+// present, tells the PreToolUse catch-all hook to invoke the Go binary for
+// skill enforcement. Each session gets its own flag file so enforcement in
+// one session does not affect others.
+func SkillEnforcementFlagPath(sessionID string) string {
+	return filepath.Join(SessionDir(sessionID), "skill-enforcement.flag")
 }
 
 // SessionDir returns the per-session scratch directory for generated files

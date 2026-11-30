@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+- [87025c6](https://github.com/lankeami/claude-control/commit/87025c6aa330be6f5e6789d7ede54762983b3389) feat: add catch-all PreToolUse hook with shell fast-path for skill enforcement (#362)
+  Add SkillEnforcementFlagPath() and a catch-all PreToolUse hook entry to WriteSessionSettings. The hook uses a shell fast-path that checks for a flag file before spawning the Go binary (`[ -f <flag> ] || exit 0; exec <binary> hook-signal --event pre_tool_use ...`), so normal sessions pay ~1ms overhead per tool call. The flag file path is per-session under SessionDir to isolate enforcement across concurrent sessions.
 - [c36f2a4](https://github.com/lankeami/claude-control/commit/c36f2a45c6dcfd4f14db7d83362ecf4f60bddeaf) feat: add RunPreToolUse hook for skill enforcement in hooksignal (#362)
   Add RunPreToolUse function and 5 tests covering the PreToolUse hook that enforces skill invocation in managed sessions: - Blocks non-Skill tools when flag file exists (deny decision to stdout) - Allows Skill tool and deletes flag file when it exists - Passes through silently when no flag file exists - Flag persists across multiple non-Skill denials - After Skill deletes flag, subsequent tools pass through
 - [5912b22](https://github.com/lankeami/claude-control/commit/5912b223daed43d557bfd5666c7d2127da977317) test: add failing tests for clean skill enforcement translation (#362)
