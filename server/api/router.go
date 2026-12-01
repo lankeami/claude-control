@@ -204,6 +204,7 @@ func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath strin
 	apiMux.HandleFunc("POST /api/workflow-runs/{id}/cancel", s.handleCancelRun)
 	apiMux.HandleFunc("GET /api/workflow-runs", s.handleListWorkflowRuns)
 	apiMux.HandleFunc("GET /api/workflow-runs/{id}", s.handleGetWorkflowRun)
+	apiMux.HandleFunc("POST /api/workflows/{runId}/agents/{agentId}/interrupt", s.interruptWorkflowAgent)
 
 	// Pipeline runs (autoship parallel orchestration visibility)
 	apiMux.HandleFunc("POST /api/pipeline-runs", s.handleCreatePipelineRun)

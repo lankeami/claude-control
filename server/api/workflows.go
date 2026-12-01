@@ -2,8 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/jaychinthrajah/claude-controller/server/db"
@@ -315,4 +319,97 @@ func (s *Server) interruptManagedSession(sessionID string) error {
 		return s.manager.InterruptInteractive(sessionID)
 	}
 	return s.manager.Interrupt(sessionID)
+}
+
+// ---------------------------------------------------------------------------
+// Workflow subagent interrupt
+// ---------------------------------------------------------------------------
+
+// findWorkflowRun locates the session that owns a Workflow tool run and
+// returns its latest snapshot.
+func (s *Server) findWorkflowRun(runID string) (string, managed.WorkflowRunSnapshot, bool) {
+	var sessionID string
+	var snap managed.WorkflowRunSnapshot
+	found := false
+	s.workflowRuns.Range(func(k, v any) bool {
+		runs := v.(*sessionWorkflowRuns)
+		runs.mu.Lock()
+		raw, ok := runs.latest[runID]
+		runs.mu.Unlock()
+		if !ok {
+			return true
+		}
+		if json.Unmarshal([]byte(raw), &snap) != nil {
+			return true
+		}
+		sessionID, found = k.(string), true
+		return false
+	})
+	return sessionID, snap, found
+}
+
+// interruptWorkflowAgent handles
+// POST /api/workflows/{runId}/agents/{agentId}/interrupt.
+//
+//	404 run or agent unknown
+//	409 agent not running, or its session has no live process
+//	200 interrupt sent; "responded":false means the agent's transcript showed
+//	    no activity within the timeout (soft condition, still 200)
+func (s *Server) interruptWorkflowAgent(w http.ResponseWriter, r *http.Request) {
+	runID := r.PathValue("runId")
+	agentID := r.PathValue("agentId")
+
+	var req managed.InterruptRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		return
+	}
+	if req.Reason == "" {
+		req.Reason = "User triggered"
+	}
+
+	sessionID, snap, ok := s.findWorkflowRun(runID)
+	if !ok {
+		log.Printf("workflow %s agent %s: interrupt rejected, run not found", runID, agentID)
+		http.Error(w, `{"error":"workflow run not found"}`, http.StatusNotFound)
+		return
+	}
+	agentStatus := ""
+	found := false
+	for _, a := range snap.Agents {
+		if a.ID == agentID {
+			agentStatus, found = a.Status, true
+			break
+		}
+	}
+	if !found {
+		log.Printf("workflow %s agent %s: interrupt rejected, agent not found", runID, agentID)
+		http.Error(w, `{"error":"agent not found"}`, http.StatusNotFound)
+		return
+	}
+
+	target := managed.AgentInterruptTarget{
+		SessionID:   sessionID,
+		RunID:       runID,
+		AgentID:     agentID,
+		AgentStatus: agentStatus,
+	}
+	if tp, err := s.store.GetTranscriptPath(sessionID); err == nil && tp != "" {
+		target.RunDir = filepath.Join(managed.WorkflowsDirForTranscript(tp), runID)
+	}
+
+	res, err := managed.InterruptAgent(s.manager, target, req.Reason)
+	if err != nil {
+		if errors.Is(err, managed.ErrAgentNotRunning) || errors.Is(err, managed.ErrSessionNotRunning) {
+			log.Printf("workflow %s agent %s: interrupt rejected: %v", runID, agentID, err)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		http.Error(w, `{"error":"internal"}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(res)
 }

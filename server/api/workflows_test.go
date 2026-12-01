@@ -3,9 +3,13 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jaychinthrajah/claude-controller/server/db"
+	"github.com/jaychinthrajah/claude-controller/server/managed"
 )
 
 func TestCreateWorkflow_HappyPath(t *testing.T) {
@@ -176,4 +180,117 @@ func TestWorkflowRunLifecycle(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("list runs: expected 200, got %d", resp.StatusCode)
 	}
+}
+
+// --- Interrupt endpoint ---
+
+func setupInterruptTest(t *testing.T) (*httptest.Server, *Server, *MockManager, string) {
+	t.Helper()
+	store, err := db.Open(t.TempDir() + "/test.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	mock := NewMockManager()
+	s := &Server{store: store, manager: mock}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/workflows/{runId}/agents/{agentId}/interrupt", s.interruptWorkflowAgent)
+	ts := httptest.NewServer(mux)
+	t.Cleanup(ts.Close)
+
+	snap := `{"type":"workflow_run","run_id":"run1","status":"running","agents":[` +
+		`{"id":"a-run","status":"running"},{"id":"a-done","status":"complete"},{"id":"a-pend","status":"pending"}]}`
+	s.workflowRuns.Store("sess1", &sessionWorkflowRuns{
+		order:  []string{"run1"},
+		latest: map[string]string{"run1": snap},
+	})
+	return ts, s, mock, "sess1"
+}
+
+func postInterrupt(t *testing.T, ts *httptest.Server, runID, agentID, body string) *http.Response {
+	t.Helper()
+	resp, err := http.Post(ts.URL+"/api/workflows/"+runID+"/agents/"+agentID+"/interrupt", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	return resp
+}
+
+func TestInterruptEndpoint(t *testing.T) {
+	old := managed.InterruptStatusTimeout
+	managed.InterruptStatusTimeout = 50 * time.Millisecond
+	defer func() { managed.InterruptStatusTimeout = old }()
+
+	t.Run("200 success, soft timeout still 200", func(t *testing.T) {
+		ts, _, mock, sid := setupInterruptTest(t)
+		mock.SetInteractiveRunning(sid, true)
+		resp := postInterrupt(t, ts, "run1", "a-run", `{"reason":"User triggered"}`)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200, got %d", resp.StatusCode)
+		}
+		var out managed.InterruptResponse
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		if !out.Interrupted || out.SignalSent != "ESC" || out.StatusResponse == nil {
+			t.Errorf("unexpected body %+v", out)
+		}
+		if out.Responded {
+			t.Error("no transcript, expected responded=false")
+		}
+		if mock.InterruptInteractiveCount() != 1 {
+			t.Errorf("expected 1 ESC, got %d", mock.InterruptInteractiveCount())
+		}
+	})
+
+	t.Run("200 with empty body defaults reason", func(t *testing.T) {
+		ts, _, mock, sid := setupInterruptTest(t)
+		mock.SetRunning(sid, true)
+		resp := postInterrupt(t, ts, "run1", "a-run", "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200, got %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("404 unknown run", func(t *testing.T) {
+		ts, _, _, _ := setupInterruptTest(t)
+		if got := postInterrupt(t, ts, "nope", "a-run", `{}`).StatusCode; got != http.StatusNotFound {
+			t.Errorf("expected 404, got %d", got)
+		}
+	})
+
+	t.Run("404 unknown agent", func(t *testing.T) {
+		ts, _, _, _ := setupInterruptTest(t)
+		if got := postInterrupt(t, ts, "run1", "nope", `{}`).StatusCode; got != http.StatusNotFound {
+			t.Errorf("expected 404, got %d", got)
+		}
+	})
+
+	t.Run("409 agent complete or pending", func(t *testing.T) {
+		ts, _, mock, sid := setupInterruptTest(t)
+		mock.SetInteractiveRunning(sid, true)
+		for _, id := range []string{"a-done", "a-pend"} {
+			if got := postInterrupt(t, ts, "run1", id, `{}`).StatusCode; got != http.StatusConflict {
+				t.Errorf("%s: expected 409, got %d", id, got)
+			}
+		}
+		if mock.InterruptInteractiveCount() != 0 {
+			t.Error("no signal should be sent for non-running agents")
+		}
+	})
+
+	t.Run("409 session has no live process", func(t *testing.T) {
+		ts, _, _, _ := setupInterruptTest(t)
+		if got := postInterrupt(t, ts, "run1", "a-run", `{}`).StatusCode; got != http.StatusConflict {
+			t.Errorf("expected 409, got %d", got)
+		}
+	})
+
+	t.Run("400 bad json", func(t *testing.T) {
+		ts, _, _, _ := setupInterruptTest(t)
+		if got := postInterrupt(t, ts, "run1", "a-run", `{bad`).StatusCode; got != http.StatusBadRequest {
+			t.Errorf("expected 400, got %d", got)
+		}
+	})
 }
