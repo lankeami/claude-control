@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-01
+
+- [9d9bf05](https://github.com/lankeami/claude-control/commit/9d9bf0553ed5baed8531ea04ece5d18163eee7e0) feat: add transcript parser with JSONL parsing and soft error handling
+
 ## 2026-11-30
 
 - [6ea01cd](https://github.com/lankeami/claude-control/commit/6ea01cd0adad1bef6b72179d30e632004dcc9874) feat: add skill enforcement mode toggle to web UI session settings (#362)
