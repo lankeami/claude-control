@@ -2,6 +2,7 @@
 
 ## 2026-12-01
 
+- [44db535](https://github.com/lankeami/claude-control/commit/44db53537d624d90fab291dafd89a37c5d51d59c) feat: add GET /api/workflows/{runId}/agents/{agentId}/transcript endpoint
 - [b6166fd](https://github.com/lankeami/claude-control/commit/b6166fd0d8581ee382d1265c536ab069575e848e) chore: clarify malformed content array parse error wording
 - [b43dcdc](https://github.com/lankeami/claude-control/commit/b43dcdc3d65d74bf0e0f88a9a554bc9f634c8767) fix: transcript parser returns partial data on timeout, surfaces malformed content, robust timing and token handling
 - [aad2d72](https://github.com/lankeami/claude-control/commit/aad2d726d1bd555d4c71fa9af8d703ee6a446abd) feat: add agent interrupt API and signal handling
