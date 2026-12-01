@@ -360,7 +360,7 @@ func (p *parser) processMessage(n int, l rawLine, ts time.Time) {
 		}
 		if len(m.Content) > 0 && m.Content[0] == '[' {
 			if err := json.Unmarshal(m.Content, &blocks); err != nil {
-				p.errf("line %d: malformed content array, tool calls on this line dropped: %v", n, err)
+				p.errf("line %d: malformed content array, partially decoded: %v", n, err)
 			}
 		} else {
 			msg.Content = contentText(m.Content)
