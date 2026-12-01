@@ -2,8 +2,11 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -293,4 +296,121 @@ func TestInterruptEndpoint(t *testing.T) {
 			t.Errorf("expected 400, got %d", got)
 		}
 	})
+}
+
+// --- Transcript endpoint ---
+
+const transcriptFixture = `{"type":"user","uuid":"u1","timestamp":"2026-11-30T10:00:00Z","message":{"role":"user","content":"hello"}}
+{"type":"assistant","uuid":"a1","timestamp":"2026-11-30T10:00:01Z","message":{"id":"m1","role":"assistant","model":"claude-x","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}],"usage":{"input_tokens":10,"output_tokens":5}}}
+{"type":"user","uuid":"u2","timestamp":"2026-11-30T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"file.txt"}]}}
+`
+
+func setupTranscriptTest(t *testing.T, runID, agentID, content string) *httptest.Server {
+	t.Helper()
+	store, err := db.Open(t.TempDir() + "/test.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+
+	dir := t.TempDir()
+	sessTranscript := filepath.Join(dir, "sess.jsonl")
+	sess, err := store.UpsertSession("host", dir, sessTranscript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(managed.WorkflowsDirForTranscript(sessTranscript), runID)
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if content != "" {
+		if err := os.WriteFile(filepath.Join(runDir, "agent-"+agentID+".jsonl"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s := &Server{store: store, manager: NewMockManager()}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/workflows/{runId}/agents/{agentId}/transcript", s.getWorkflowTranscript)
+	ts := httptest.NewServer(mux)
+	t.Cleanup(ts.Close)
+
+	snap := `{"type":"workflow_run","run_id":"` + runID + `","status":"running","agents":[{"id":"` + agentID + `","status":"running"}]}`
+	s.workflowRuns.Store(sess.ID, &sessionWorkflowRuns{
+		order:  []string{runID},
+		latest: map[string]string{runID: snap},
+	})
+	return ts
+}
+
+func getTranscript(t *testing.T, ts *httptest.Server, runID, agentID string) (*http.Response, managed.ParsedTranscript, string) {
+	t.Helper()
+	resp, err := http.Get(ts.URL + "/api/workflows/" + runID + "/agents/" + agentID + "/transcript")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var res managed.ParsedTranscript
+	_ = json.Unmarshal(raw, &res)
+	return resp, res, string(raw)
+}
+
+func TestGetWorkflowTranscript(t *testing.T) {
+	ts := setupTranscriptTest(t, "run123", "agent-abc", transcriptFixture)
+	resp, res, raw := getTranscript(t, ts, "run123", "agent-abc")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", resp.StatusCode, raw)
+	}
+	if res.AgentID != "agent-abc" {
+		t.Errorf("AgentID = %q", res.AgentID)
+	}
+	if len(res.ToolCalls) != 1 || res.ToolCalls[0].Tool != "Bash" {
+		t.Errorf("tool calls = %+v", res.ToolCalls)
+	}
+	for _, key := range []string{`"tool_calls"`, `"parse_errors"`, `"cache_write"`, `"duration_ms"`} {
+		if !strings.Contains(raw, key) {
+			t.Errorf("response missing key %s: %s", key, raw)
+		}
+	}
+	if strings.Contains(raw, `"parse_errors":null`) {
+		t.Errorf("parse_errors must be [] not null: %s", raw)
+	}
+}
+
+func TestGetWorkflowTranscript404(t *testing.T) {
+	ts := setupTranscriptTest(t, "run123", "agent-abc", transcriptFixture)
+
+	t.Run("unknown run", func(t *testing.T) {
+		resp, _, _ := getTranscript(t, ts, "nonexistent", "nonexistent")
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("expected 404, got %d", resp.StatusCode)
+		}
+	})
+	t.Run("known run, missing agent file", func(t *testing.T) {
+		resp, _, _ := getTranscript(t, ts, "run123", "agent-missing")
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("expected 404, got %d", resp.StatusCode)
+		}
+	})
+	t.Run("path traversal rejected", func(t *testing.T) {
+		resp, _, _ := getTranscript(t, ts, "run123", "..%2F..%2Fsess")
+		if resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("expected 400/404, got %d", resp.StatusCode)
+		}
+	})
+}
+
+func TestGetWorkflowTranscriptParseErrors(t *testing.T) {
+	ts := setupTranscriptTest(t, "run123", "agent-abc", transcriptFixture+"this is not json\n")
+	resp, res, raw := getTranscript(t, ts, "run123", "agent-abc")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 (soft error), got %d: %s", resp.StatusCode, raw)
+	}
+	if len(res.ParseErrors) == 0 {
+		t.Errorf("expected parse errors, got none: %s", raw)
+	}
+	if len(res.ToolCalls) != 1 {
+		t.Errorf("valid lines should still parse, tool calls = %d", len(res.ToolCalls))
+	}
 }

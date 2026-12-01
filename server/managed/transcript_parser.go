@@ -21,59 +21,59 @@ const (
 
 // TokenSummary is the summed token usage of one agent or tool call.
 type TokenSummary struct {
-	Input      int
-	Output     int
-	CacheWrite int
-	CacheRead  int
+	Input      int `json:"input"`
+	Output     int `json:"output"`
+	CacheWrite int `json:"cache_write"`
+	CacheRead  int `json:"cache_read"`
 }
 
 // ParsedTranscript is the diagnostic view of one agent transcript.
 type ParsedTranscript struct {
-	AgentID     string
-	Label       string
-	Phase       string
-	Status      string
-	Tokens      TokenSummary
-	Timing      TimingSummary
-	ToolCalls   []ToolCall
-	Messages    []TranscriptMessage
-	Errors      []ParsedError
-	ParseErrors []string
+	AgentID     string              `json:"agent_id"`
+	Label       string              `json:"label"`
+	Phase       string              `json:"phase"`
+	Status      string              `json:"status"`
+	Tokens      TokenSummary        `json:"tokens"`
+	Timing      TimingSummary       `json:"timing"`
+	ToolCalls   []ToolCall          `json:"tool_calls"`
+	Messages    []TranscriptMessage `json:"messages"`
+	Errors      []ParsedError       `json:"errors"`
+	ParseErrors []string            `json:"parse_errors"`
 }
 
 type TimingSummary struct {
-	StartedAt   time.Time
-	CompletedAt time.Time
-	DurationMs  int64
+	StartedAt   time.Time `json:"started_at"`
+	CompletedAt time.Time `json:"completed_at"`
+	DurationMs  int64     `json:"duration_ms"`
 }
 
 type ToolCall struct {
-	ToolUseID  string
-	Tool       string
-	Input      map[string]interface{}
-	Result     ToolResult
-	DurationMs int64
-	TokensUsed TokenSummary
+	ToolUseID  string                 `json:"tool_use_id"`
+	Tool       string                 `json:"tool"`
+	Input      map[string]interface{} `json:"input"`
+	Result     ToolResult             `json:"result"`
+	DurationMs int64                  `json:"duration_ms"`
+	TokensUsed TokenSummary           `json:"tokens_used"`
 }
 
 type ToolResult struct {
-	Content string
-	IsError bool
+	Content string `json:"content"`
+	IsError bool   `json:"is_error"`
 }
 
 type TranscriptMessage struct {
-	UUID      string
-	Timestamp time.Time
-	Type      string // "user", "assistant"
-	Content   string
-	Model     string
+	UUID      string    `json:"uuid"`
+	Timestamp time.Time `json:"timestamp"`
+	Type      string    `json:"type"` // "user", "assistant"
+	Content   string    `json:"content"`
+	Model     string    `json:"model"`
 }
 
 type ParsedError struct {
-	ToolUseID string
-	Tool      string
-	Message   string
-	Output    string
+	ToolUseID string `json:"tool_use_id"`
+	Tool      string `json:"tool"`
+	Message   string `json:"message"`
+	Output    string `json:"output"`
 }
 
 // TranscriptParser parses a JSONL agent transcript from disk.

@@ -1,13 +1,16 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jaychinthrajah/claude-controller/server/db"
@@ -412,4 +415,93 @@ func (s *Server) interruptWorkflowAgent(w http.ResponseWriter, r *http.Request) 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(res)
+}
+
+// getWorkflowTranscript handles
+// GET /api/workflows/{runId}/agents/{agentId}/transcript.
+//
+//	404 run, session transcript dir, or agent transcript not found
+//	408 parse hit the safeguard timeout; body is the partial ParsedTranscript
+//	200 parsed transcript (malformed lines are reported in parse_errors)
+func (s *Server) getWorkflowTranscript(w http.ResponseWriter, r *http.Request) {
+	runID := r.PathValue("runId")
+	agentID := r.PathValue("agentId")
+	log.Printf("workflow %s agent %s: fetching transcript", runID, agentID)
+
+	// IDs become path components; reject anything that could escape the run dir.
+	if agentID == "" || runID == "" || strings.ContainsAny(runID+agentID, `/\`) || strings.Contains(runID, "..") || strings.Contains(agentID, "..") {
+		log.Printf("workflow %s agent %s: transcript rejected, invalid id", runID, agentID)
+		http.Error(w, `{"error":"invalid id"}`, http.StatusBadRequest)
+		return
+	}
+
+	sessionID, _, ok := s.findWorkflowRun(runID)
+	if !ok {
+		log.Printf("workflow %s agent %s: transcript not found, run unknown", runID, agentID)
+		http.Error(w, `{"error":"workflow run not found"}`, http.StatusNotFound)
+		return
+	}
+	tp, err := s.store.GetTranscriptPath(sessionID)
+	if err != nil || tp == "" {
+		log.Printf("workflow %s agent %s: transcript not found, session %s has no transcript path", runID, agentID, sessionID)
+		http.Error(w, `{"error":"transcript not found"}`, http.StatusNotFound)
+		return
+	}
+	path := filepath.Join(managed.WorkflowsDirForTranscript(tp), runID, "agent-"+agentID+".jsonl")
+	var fileSize int64
+	if st, err := os.Stat(path); err != nil {
+		log.Printf("workflow %s agent %s: transcript not found: %v", runID, agentID, err)
+		http.Error(w, `{"error":"transcript not found"}`, http.StatusNotFound)
+		return
+	} else {
+		fileSize = st.Size()
+	}
+
+	start := time.Now()
+	result, perr := managed.NewTranscriptParser(path).Parse(r.Context())
+	durationMs := time.Since(start).Milliseconds()
+	if result == nil {
+		log.Printf("workflow %s agent %s: transcript parse failed: %v", runID, agentID, perr)
+		if errors.Is(perr, os.ErrNotExist) {
+			http.Error(w, `{"error":"transcript not found"}`, http.StatusNotFound)
+			return
+		}
+		http.Error(w, `{"error":"internal"}`, http.StatusInternalServerError)
+		return
+	}
+	// Keep the JSON contract stable for the frontend: arrays, never null.
+	if result.ToolCalls == nil {
+		result.ToolCalls = []managed.ToolCall{}
+	}
+	if result.Messages == nil {
+		result.Messages = []managed.TranscriptMessage{}
+	}
+	if result.Errors == nil {
+		result.Errors = []managed.ParsedError{}
+	}
+	if result.ParseErrors == nil {
+		result.ParseErrors = []string{}
+	}
+	if result.AgentID == "" {
+		result.AgentID = agentID
+	}
+
+	status := http.StatusOK
+	if perr != nil {
+		if errors.Is(perr, context.DeadlineExceeded) {
+			status = http.StatusRequestTimeout
+		} else if errors.Is(perr, context.Canceled) {
+			log.Printf("workflow %s agent %s: transcript request canceled after %dms", runID, agentID, durationMs)
+			return
+		} else {
+			status = http.StatusInternalServerError
+		}
+		log.Printf("workflow %s agent %s: transcript parse error (status %d): %v", runID, agentID, status, perr)
+	}
+	log.Printf("workflow %s agent %s: parsed transcript (%d bytes) in %dms, %d tool calls, %d parse errors",
+		runID, agentID, fileSize, durationMs, len(result.ToolCalls), len(result.ParseErrors))
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(result)
 }
