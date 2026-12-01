@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- [6544fa4](https://github.com/lankeami/claude-control/commit/6544fa433d28a7292dc916c688a9426c992d6293) feat: add detail panel structure with tabs (tool trace, transcript, errors)
+  Adds transcript-viewer.js, a Details toggle per workflow agent, loading/404/408/error states.
 - [5b0fd89](https://github.com/lankeami/claude-control/commit/5b0fd897012dea01d6589aadc74178b46f7f7116) feat: add card UI with tool badges, token summary, timing, and interrupt button
 - [44db535](https://github.com/lankeami/claude-control/commit/44db53537d624d90fab291dafd89a37c5d51d59c) feat: add GET /api/workflows/{runId}/agents/{agentId}/transcript endpoint
 - [b6166fd](https://github.com/lankeami/claude-control/commit/b6166fd0d8581ee382d1265c536ab069575e848e) chore: clarify malformed content array parse error wording
