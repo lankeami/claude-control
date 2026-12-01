@@ -33,6 +33,7 @@
   <script type="module" src="/agent-tracker.js"></script>
   <script type="module" src="/question-dedup.js"></script>
   <script type="module" src="/workflow-run-card.js"></script>
+  <script type="module" src="/transcript-viewer.js"></script>
   <script type="module" src="/pipeline-run-view.js"></script>
   <script type="module" src="/sidebar-section-filter.js"></script>
   <script type="module" src="/mod-bar.js"></script>
@@ -528,10 +529,40 @@
                                   x-text="window._ccAgentCardSummary(agent).tokens ? (window._ccAgentCardSummary(agent).tokens.input + ' in / ' + window._ccAgentCardSummary(agent).tokens.output + ' out') : ''"></span>
                             <span x-show="window._ccAgentCardSummary(agent).timing" style="font-size:10px;color:var(--text-muted);"
                                   x-text="window._ccAgentCardSummary(agent).timing"></span>
-                            <button class="btn btn-sm interrupt-btn" style="font-size:10px;padding:1px 6px;margin-left:auto;"
+                            <button class="btn btn-sm details-btn" style="font-size:10px;padding:1px 6px;margin-left:auto;"
+                                    @click="toggleAgentDetail(getSelectedToolWorkflowRun()?.run_id, agent.id)"
+                                    x-text="agentDetail[agent.id]?.open ? 'Hide details' : 'Details'"></button>
+                            <button class="btn btn-sm interrupt-btn" style="font-size:10px;padding:1px 6px;"
                                     :disabled="!window._ccAgentCardSummary(agent).canInterrupt || !!agentInterrupt[agent.id]?.busy"
                                     @click="interruptWorkflowAgent(getSelectedToolWorkflowRun()?.run_id, agent.id)"
                                     x-text="agentInterrupt[agent.id]?.busy ? 'Interrupting...' : 'Interrupt'"></button>
+                          </div>
+                          <!-- Transcript detail panel (tabs; bodies filled in by transcript-viewer.js) -->
+                          <div class="transcript-panel" x-show="agentDetail[agent.id]?.open" x-cloak style="margin-top:4px;border:1px solid var(--border,rgba(128,128,128,0.3));border-radius:4px;padding:4px 6px;">
+                            <div x-show="agentDetail[agent.id]?.loading" style="font-size:11px;color:var(--text-muted);">Loading transcript...</div>
+                            <div x-show="agentDetail[agent.id]?.error" style="font-size:11px;color:#ef4444;">
+                              <span x-text="agentDetail[agent.id]?.error"></span>
+                              <button class="btn btn-sm" style="font-size:10px;padding:1px 6px;margin-left:6px;" @click="loadAgentDetail(getSelectedToolWorkflowRun()?.run_id, agent.id)">Retry</button>
+                            </div>
+                            <div x-show="agentDetail[agent.id]?.missing" style="font-size:11px;color:var(--text-muted);">No transcript available yet.</div>
+                            <div x-show="agentDetail[agent.id]?.partial" style="font-size:11px;color:#f59e0b;">Transcript parse timed out; showing partial data.</div>
+                            <template x-if="agentDetail[agent.id]?.data">
+                              <div>
+                                <div class="tab-bar" style="display:flex;gap:4px;margin-bottom:4px;">
+                                  <template x-for="t in window._ccTranscriptViewer.DETAIL_TABS" :key="t.id">
+                                    <button class="tab-btn btn btn-sm" style="font-size:10px;padding:1px 6px;"
+                                            :class="(agentDetail[agent.id].tab || 'tool-trace') === t.id ? 'active' : ''"
+                                            :style="(agentDetail[agent.id].tab || 'tool-trace') === t.id ? 'font-weight:600;' : 'opacity:0.7;'"
+                                            @click="setAgentDetailTab(agent.id, t.id)"
+                                            x-text="t.label + ' (' + (t.id === 'tool-trace' ? agentDetail[agent.id].data.toolCalls.length : t.id === 'full-transcript' ? agentDetail[agent.id].data.messages.length : agentDetail[agent.id].data.errors.length) + ')'"></button>
+                                  </template>
+                                </div>
+                                <div x-show="(agentDetail[agent.id].tab || 'tool-trace') === 'tool-trace'" class="tab-content" style="font-size:11px;color:var(--text-muted);" x-html="window._ccTranscriptViewer.renderToolTrace(agentDetail[agent.id].data.toolCalls)"></div>
+                                <div x-show="agentDetail[agent.id].tab === 'full-transcript'" class="tab-content" style="font-size:11px;color:var(--text-muted);" x-html="window._ccTranscriptViewer.renderTranscript(agentDetail[agent.id].data.messages)"></div>
+                                <div x-show="agentDetail[agent.id].tab === 'errors-tab'" class="tab-content" style="font-size:11px;color:var(--text-muted);" x-html="window._ccTranscriptViewer.renderErrors(agentDetail[agent.id].data.errors)"></div>
+                                <div x-show="agentDetail[agent.id].data.parseErrors.length" style="font-size:10px;color:#f59e0b;margin-top:2px;" x-text="agentDetail[agent.id].data.parseErrors.length + ' line(s) could not be parsed'"></div>
+                              </div>
+                            </template>
                           </div>
                           <div x-show="agentInterrupt[agent.id]?.message" style="font-size:10px;margin-top:2px;"
                                :style="agentInterrupt[agent.id]?.error ? 'color:#ef4444;' : 'color:var(--text-muted);'"
