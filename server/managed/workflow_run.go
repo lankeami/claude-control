@@ -1,12 +1,15 @@
 package managed
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,6 +33,14 @@ type WorkflowAgentStatus struct {
 	AgentType   string          `json:"agent_type,omitempty"`
 	Status      string          `json:"status"` // "pending" | "running" | "complete"
 	Result      json.RawMessage `json:"result,omitempty"`
+
+	// Card summary data. ToolsUsed comes from the journal result entry (empty,
+	// non-nil slice for a completed agent that used no tools); TokenCount and
+	// TimingMs are derived from the agent's transcript and are absent/zero
+	// when no transcript exists yet.
+	ToolsUsed  []string      `json:"tools_used,omitempty"`
+	TokenCount *TokenSummary `json:"token_count,omitempty"`
+	TimingMs   int64         `json:"timing_ms,omitempty"`
 }
 
 // WorkflowRunSnapshot is the full state of one Workflow tool run, emitted on
@@ -136,6 +147,8 @@ type workflowJournalEntry struct {
 	Label   string          `json:"label"`
 	Phase   string          `json:"phase"`
 	Result  json.RawMessage `json:"result"`
+
+	ToolsUsed []string `json:"toolsUsed"`
 }
 
 // readWorkflowAgents derives per-agent status from the run's journal.jsonl.
@@ -183,6 +196,10 @@ func readWorkflowAgents(runDir string) []WorkflowAgentStatus {
 			}
 			agents[i].Status = "complete"
 			agents[i].Result = entry.Result
+			agents[i].ToolsUsed = entry.ToolsUsed
+			if agents[i].ToolsUsed == nil {
+				agents[i].ToolsUsed = []string{}
+			}
 		}
 	}
 
@@ -216,8 +233,103 @@ func readWorkflowAgents(runDir string) []WorkflowAgentStatus {
 		if agents[i].Phase == "" {
 			agents[i].Phase = meta.WorkflowPhase
 		}
+		agents[i].TokenCount, agents[i].TimingMs = readAgentTranscriptSummary(runDir, agents[i].ID)
 	}
 	return agents
+}
+
+// transcriptSummary is the cached result of summarizing one transcript.
+type transcriptSummary struct {
+	size    int64
+	modTime time.Time
+	tokens  *TokenSummary
+	timing  int64
+}
+
+// transcriptSummaryCache avoids re-parsing unchanged transcripts on every
+// watcher poll. Keyed by transcript path; entries are validated by size+mtime.
+var transcriptSummaryCache sync.Map
+
+// readAgentTranscriptSummary sums token usage and computes elapsed time
+// (first to last entry timestamp) from the agent's transcript. Tolerates a
+// missing, empty, partially written, or malformed transcript: unparseable
+// lines are skipped and a missing file yields (nil, 0).
+//
+// Claude Code writes one transcript entry per content block, repeating the
+// same message.id and usage on each, so usage is counted once per message id.
+func readAgentTranscriptSummary(runDir, agentID string) (*TokenSummary, int64) {
+	path := filepath.Join(runDir, "agent-"+agentID+".jsonl")
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, 0
+	}
+	if v, ok := transcriptSummaryCache.Load(path); ok {
+		c := v.(transcriptSummary)
+		if c.size == fi.Size() && c.modTime.Equal(fi.ModTime()) {
+			return c.tokens, c.timing
+		}
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		log.Printf("workflow %s agent %s: open transcript: %v", filepath.Base(runDir), agentID, err)
+		return nil, 0
+	}
+	defer f.Close()
+
+	type usage struct {
+		Input         int `json:"input_tokens"`
+		Output        int `json:"output_tokens"`
+		CacheRead     int `json:"cache_read_input_tokens"`
+		CacheCreation int `json:"cache_creation_input_tokens"`
+	}
+	byMsg := map[string]usage{}
+	var first, last time.Time
+	reader := bufio.NewReaderSize(f, 64*1024)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if len(line) > 0 && line[len(line)-1] == '\n' { // skip trailing partial line
+			var e struct {
+				Timestamp string `json:"timestamp"`
+				Message   struct {
+					ID    string `json:"id"`
+					Usage *usage `json:"usage"`
+				} `json:"message"`
+			}
+			if json.Unmarshal(line, &e) == nil {
+				if ts, perr := time.Parse(time.RFC3339Nano, e.Timestamp); perr == nil {
+					if first.IsZero() || ts.Before(first) {
+						first = ts
+					}
+					if ts.After(last) {
+						last = ts
+					}
+				}
+				if e.Message.Usage != nil && e.Message.ID != "" {
+					byMsg[e.Message.ID] = *e.Message.Usage // later entries carry final output_tokens
+				}
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+
+	var tokens *TokenSummary
+	if len(byMsg) > 0 {
+		tokens = &TokenSummary{}
+		for _, u := range byMsg {
+			tokens.Input += u.Input
+			tokens.Output += u.Output
+			tokens.CacheRead += u.CacheRead
+			tokens.CacheWrite += u.CacheCreation
+		}
+	}
+	var timing int64
+	if !first.IsZero() && last.After(first) {
+		timing = last.Sub(first).Milliseconds()
+	}
+	transcriptSummaryCache.Store(path, transcriptSummary{fi.Size(), fi.ModTime(), tokens, timing})
+	return tokens, timing
 }
 
 type agentMeta struct {

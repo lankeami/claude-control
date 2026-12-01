@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -436,5 +437,54 @@ func TestAgentDescriptionPropagation(t *testing.T) {
 	// agent3: no meta file → empty description
 	if a3.Description != "" {
 		t.Errorf("agent3 description=%q, want empty (no meta)", a3.Description)
+	}
+}
+
+func TestWorkflowAgentSummary(t *testing.T) {
+	runDir := t.TempDir()
+	writeFileAppend(t, filepath.Join(runDir, "journal.jsonl"),
+		`{"type":"started","agentId":"a1","label":"x"}
+{"type":"result","agentId":"a1","result":{"ok":true},"toolsUsed":["Bash","Read"]}
+`)
+	// Two entries share msg_1 (one per content block) and must count once.
+	writeFileAppend(t, filepath.Join(runDir, "agent-a1.jsonl"),
+		`{"type":"user","timestamp":"2026-11-28T13:00:00.000Z","message":{"role":"user","content":"hi"}}
+{"type":"assistant","timestamp":"2026-11-28T13:00:02.000Z","message":{"id":"msg_1","usage":{"input_tokens":3,"output_tokens":10,"cache_read_input_tokens":0,"cache_creation_input_tokens":100}}}
+{"type":"assistant","timestamp":"2026-11-28T13:00:03.000Z","message":{"id":"msg_1","usage":{"input_tokens":3,"output_tokens":10,"cache_read_input_tokens":0,"cache_creation_input_tokens":100}}}
+not json
+{"type":"assistant","timestamp":"2026-11-28T13:00:05.500Z","message":{"id":"msg_2","usage":{"input_tokens":4,"output_tokens":20,"cache_read_input_tokens":100,"cache_creation_input_tokens":5}}}
+{"type":"assistant","timestamp":"2026-11-28T13:00:09.000Z","message":{"id":"msg_3","usage":{"input_tokens":99`)
+
+	agents := readWorkflowAgents(runDir)
+	if len(agents) != 1 {
+		t.Fatalf("got %d agents", len(agents))
+	}
+	a := agents[0]
+	if !reflect.DeepEqual(a.ToolsUsed, []string{"Bash", "Read"}) {
+		t.Errorf("ToolsUsed = %v", a.ToolsUsed)
+	}
+	want := TokenSummary{Input: 7, Output: 30, CacheRead: 100, CacheWrite: 105}
+	if a.TokenCount == nil || *a.TokenCount != want {
+		t.Errorf("TokenCount = %+v, want %+v", a.TokenCount, want)
+	}
+	// Partial trailing line (13:00:09) is ignored: 13:00:00 -> 13:00:05.5.
+	if a.TimingMs != 5500 {
+		t.Errorf("TimingMs = %d, want 5500", a.TimingMs)
+	}
+}
+
+func TestWorkflowAgentNoTools(t *testing.T) {
+	runDir := t.TempDir()
+	writeFileAppend(t, filepath.Join(runDir, "journal.jsonl"),
+		`{"type":"started","agentId":"a1"}
+{"type":"result","agentId":"a1","result":{}}
+`)
+	a := readWorkflowAgents(runDir)[0]
+	if a.ToolsUsed == nil || len(a.ToolsUsed) != 0 {
+		t.Errorf("ToolsUsed = %#v, want empty non-nil slice", a.ToolsUsed)
+	}
+	// No transcript: tokens/timing absent, not fatal.
+	if a.TokenCount != nil || a.TimingMs != 0 {
+		t.Errorf("expected no token/timing data, got %+v %d", a.TokenCount, a.TimingMs)
 	}
 }
