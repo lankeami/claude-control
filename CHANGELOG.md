@@ -2,6 +2,7 @@
 
 ## 2026-12-01
 
+- [9ff6571](https://github.com/lankeami/claude-control/commit/9ff65719cef16b91e31432495e72596c637d60ec) Fix: use lowercase cache_write/cache_read in token summary.
 - [733177e](https://github.com/lankeami/claude-control/commit/733177e851154f37ee473af9f45d7e0215daa53b) feat: add detail panel rendering (tool trace, transcript, errors tabs)
 - [6544fa4](https://github.com/lankeami/claude-control/commit/6544fa433d28a7292dc916c688a9426c992d6293) feat: add detail panel structure with tabs (tool trace, transcript, errors)
   Adds transcript-viewer.js, a Details toggle per workflow agent, loading/404/408/error states.
