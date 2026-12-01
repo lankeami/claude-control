@@ -177,6 +177,7 @@ document.addEventListener('alpine:init', () => {
     // pushed on the per-session SSE stream, keyed by run_id. Distinct from
     // the prompt-workflow engine state above.
     toolWorkflowRuns: [],
+    agentInterrupt: {},
     selectedToolWorkflowRunId: null,
 
     // Pipeline runs state
@@ -4699,6 +4700,33 @@ Please review this PR and provide feedback.`;
             return r;
         });
         if (changed) this.loadPipelineRuns();
+    },
+
+    // Interrupt one workflow subagent. Shows inline status (last-known activity)
+    // for 3s, then re-enables the button.
+    async interruptWorkflowAgent(runId, agentId) {
+        if (!runId || !agentId) return;
+        const set = (v) => { this.agentInterrupt = { ...this.agentInterrupt, [agentId]: v }; };
+        set({ busy: true });
+        let state = {};
+        try {
+            const resp = await fetch('/api/workflows/' + encodeURIComponent(runId) + '/agents/' + encodeURIComponent(agentId) + '/interrupt', {
+                method: 'POST',
+                headers: { 'Authorization': 'Bearer ' + this.apiKey, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reason: 'User triggered' })
+            });
+            if (resp.ok) {
+                state = { busy: false, message: window._ccInterruptStatusText(await resp.json()) };
+            } else {
+                state = { busy: false, error: true, message: 'Interrupt failed (' + resp.status + ')' };
+            }
+        } catch (err) {
+            state = { busy: false, error: true, message: 'Interrupt error: ' + err.message };
+        }
+        set(state);
+        setTimeout(() => {
+            if (this.agentInterrupt[agentId]?.message === state.message) set({ busy: false });
+        }, 3000);
     },
 
     // Force kill a session's process (for stuck tool workflow runs).

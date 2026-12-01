@@ -518,6 +518,24 @@
                               </span>
                             </template>
                           </div>
+                          <!-- Card summary: tool badges, tokens, timing, interrupt -->
+                          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:3px;">
+                            <template x-for="tool in window._ccAgentCardSummary(agent).tools" :key="tool">
+                              <span class="tool-badge" style="font-size:10px;padding:0 6px;border-radius:8px;background:var(--bg-secondary,rgba(128,128,128,0.15));color:var(--text-muted);" x-text="tool"></span>
+                            </template>
+                            <span x-show="window._ccAgentCardSummary(agent).tokens" style="font-size:10px;color:var(--text-muted);"
+                                  :title="window._ccAgentCardSummary(agent).tokens ? ('cache write ' + window._ccAgentCardSummary(agent).tokens.cacheWrite + ' / cache read ' + window._ccAgentCardSummary(agent).tokens.cacheRead) : ''"
+                                  x-text="window._ccAgentCardSummary(agent).tokens ? (window._ccAgentCardSummary(agent).tokens.input + ' in / ' + window._ccAgentCardSummary(agent).tokens.output + ' out') : ''"></span>
+                            <span x-show="window._ccAgentCardSummary(agent).timing" style="font-size:10px;color:var(--text-muted);"
+                                  x-text="window._ccAgentCardSummary(agent).timing"></span>
+                            <button class="btn btn-sm interrupt-btn" style="font-size:10px;padding:1px 6px;margin-left:auto;"
+                                    :disabled="!window._ccAgentCardSummary(agent).canInterrupt || !!agentInterrupt[agent.id]?.busy"
+                                    @click="interruptWorkflowAgent(getSelectedToolWorkflowRun()?.run_id, agent.id)"
+                                    x-text="agentInterrupt[agent.id]?.busy ? 'Interrupting...' : 'Interrupt'"></button>
+                          </div>
+                          <div x-show="agentInterrupt[agent.id]?.message" style="font-size:10px;margin-top:2px;"
+                               :style="agentInterrupt[agent.id]?.error ? 'color:#ef4444;' : 'color:var(--text-muted);'"
+                               x-text="agentInterrupt[agent.id]?.message"></div>
                         </div>
                       </div>
                     </template>
