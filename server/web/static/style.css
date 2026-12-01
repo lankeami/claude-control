@@ -3242,3 +3242,21 @@ body {
     max-width: 100%;
   }
 }
+
+/* Workflow agent transcript detail panel (tool trace / transcript / errors) */
+.transcript-panel .tab-content { max-height: 400px; overflow: auto; }
+.transcript-panel .tab-empty { padding: 6px 0; color: var(--text-muted); }
+.tool-trace { width: 100%; border-collapse: collapse; font-size: 11px; }
+.tool-trace th, .tool-trace td { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tool-trace .tool-row { cursor: pointer; }
+.tool-trace .tool-row:hover { background: rgba(128, 128, 128, 0.1); }
+.tool-trace .tool-row.error { background: rgba(239, 68, 68, 0.08); color: #ef4444; }
+.tool-trace .tool-name { font-weight: 600; white-space: nowrap; }
+.tool-trace .tool-input { font-family: ui-monospace, monospace; word-break: break-all; }
+.tool-trace .tool-detail.hidden { display: none; }
+.tool-trace .tool-detail pre, .error-item pre { margin: 2px 0 6px; padding: 6px; max-height: 240px; overflow: auto; font-size: 11px; white-space: pre-wrap; word-break: break-word; background: rgba(128, 128, 128, 0.1); border-radius: 4px; }
+.tool-detail-label { font-size: 10px; text-transform: uppercase; opacity: 0.6; }
+.transcript-message { margin-bottom: 10px; overflow-wrap: anywhere; }
+.transcript-message small { opacity: 0.6; display: block; }
+.transcript-message .transcript-body pre { overflow-x: auto; }
+.error-item { padding: 6px 8px; background: rgba(239, 68, 68, 0.08); border-left: 3px solid #ef4444; margin-bottom: 6px; overflow-wrap: anywhere; }

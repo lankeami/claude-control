@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderDetailPanel, normalizeTranscript, fetchAgentTranscript } from './transcript-viewer.js';
+import { renderDetailPanel, normalizeTranscript, fetchAgentTranscript, renderToolTrace, renderTranscript, renderErrors } from './transcript-viewer.js';
 
 const sample = {
   tool_calls: [{ tool: 'Bash', input: { command: 'ls -la' }, result: { content: 'x', is_error: false }, duration_ms: 150 }],
@@ -53,4 +53,32 @@ test('fetch: 200 -> normalized data and encoded url', async () => {
   const r = await fetchAgentTranscript(async (u) => { seen = u; return { status: 200, ok: true, json: async () => sample }; }, 'k', 'r/1', 'a');
   assert.equal(r.data.messages.length, 1);
   assert.ok(seen.includes('r%2F1'));
+});
+
+test('renderToolTrace: table with tool, truncated input, duration, tokens, status', () => {
+  const html = renderToolTrace([
+    { tool: 'Bash', input: { command: "find /path -name '*.js'" }, result: { content: 'a.js', isError: false }, durationMs: 245, tokensUsed: { input: 100, output: 50 } },
+    { tool: 'Read', input: { filePath: '/path/file1.js' }, result: { content: 'x', is_error: true }, durationMs: 120, tokensUsed: { input: 50, output: 200 } },
+  ]);
+  for (const s of ['Bash', 'find /path', '245ms', '150', 'Read', '120ms', '250', 'tool-trace']) assert.ok(html.includes(s), s);
+  assert.equal((html.match(/class="tool-row error"/g) || []).length, 1);
+  assert.ok(html.includes('\u2717') && html.includes('\u2713'));
+});
+
+test('renderToolTrace: long input truncated in row, escaped everywhere', () => {
+  const html = renderToolTrace([{ tool: '<b>x</b>', input: { command: '<script>alert(1)</script>' + 'a'.repeat(200) }, result: { content: '<img src=x onerror=alert(1)>' } }]);
+  assert.ok(!html.includes('<script>') && !html.includes('<img') && !html.includes('<b>x'));
+  assert.ok(html.includes('\u2026'));
+});
+
+test('renderTranscript: markdown rendered, raw HTML escaped in fallback', () => {
+  const html = renderTranscript([{ type: 'assistant', content: '# Running command\n\n```bash\necho test\n```\n\nOutput: test <script>x</script>', timestamp: '2026-11-24T03:49:51Z' }]);
+  assert.ok(html.includes('<h1>') && html.includes('<code>') && html.includes('2026-11-24T03:49:51Z'));
+  assert.ok(!html.includes('<script>'));
+});
+
+test('renderErrors: escapes and handles empty', () => {
+  assert.ok(renderErrors([]).includes('No errors'));
+  const html = renderErrors([{ tool: 'Bash', message: 'exit <1>', output: '<b>boom</b>' }]);
+  assert.ok(html.includes('error-item') && html.includes('exit &lt;1&gt;') && !html.includes('<b>boom'));
 });
