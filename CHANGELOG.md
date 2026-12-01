@@ -2,6 +2,7 @@
 
 ## 2026-12-01
 
+- [24f0cdb](https://github.com/lankeami/claude-control/commit/24f0cdb823a7821b9793d3f9e596b9ea737ff03c) feat: surface parse errors and incomplete-transcript warning in detail panel
 - [9ff6571](https://github.com/lankeami/claude-control/commit/9ff65719cef16b91e31432495e72596c637d60ec) Fix: use lowercase cache_write/cache_read in token summary.
 - [733177e](https://github.com/lankeami/claude-control/commit/733177e851154f37ee473af9f45d7e0215daa53b) feat: add detail panel rendering (tool trace, transcript, errors tabs)
 - [6544fa4](https://github.com/lankeami/claude-control/commit/6544fa433d28a7292dc916c688a9426c992d6293) feat: add detail panel structure with tabs (tool trace, transcript, errors)
