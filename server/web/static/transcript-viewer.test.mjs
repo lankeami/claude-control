@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderDetailPanel, normalizeTranscript, fetchAgentTranscript, renderToolTrace, renderTranscript, renderErrors } from './transcript-viewer.js';
+import { renderDetailPanel, normalizeTranscript, fetchAgentTranscript, renderToolTrace, renderTranscript, renderErrors, renderParseBanner } from './transcript-viewer.js';
 
 const sample = {
   tool_calls: [{ tool: 'Bash', input: { command: 'ls -la' }, result: { content: 'x', is_error: false }, duration_ms: 150 }],
@@ -81,4 +81,25 @@ test('renderErrors: escapes and handles empty', () => {
   assert.ok(renderErrors([]).includes('No errors'));
   const html = renderErrors([{ tool: 'Bash', message: 'exit <1>', output: '<b>boom</b>' }]);
   assert.ok(html.includes('error-item') && html.includes('exit &lt;1&gt;') && !html.includes('<b>boom'));
+});
+
+test('renderErrors: lists parse errors escaped', () => {
+  const html = renderErrors([], ['line 42: <bad> JSON']);
+  assert.ok(html.includes('Parse errors (1)'));
+  assert.ok(html.includes('line 42: &lt;bad&gt; JSON'));
+  assert.ok(!html.includes('No errors'));
+});
+
+test('renderParseBanner: only for aborted/incomplete errors', () => {
+  assert.equal(renderParseBanner([]), '');
+  assert.equal(renderParseBanner(['line 3: exceeds max length, skipped']), '');
+  assert.ok(renderParseBanner(['parse aborted after line 9: x']).includes('may be incomplete'));
+  assert.ok(renderParseBanner(['tool_use t1 (Bash) has no result (incomplete transcript)']).includes('1 parse issue'));
+});
+
+test('renderDetailPanel: banner and error count include parse errors', () => {
+  const html = renderDetailPanel({ parse_errors: ['parse aborted after line 5: eof'] }, 'errors-tab');
+  assert.ok(html.includes('parse-warning'));
+  assert.ok(html.includes('Errors (1)'));
+  assert.ok(html.includes('parse aborted after line 5'));
 });

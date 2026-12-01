@@ -156,12 +156,29 @@ export function renderTranscript(messages) {
   }).join('');
 }
 
-export function renderErrors(errors) {
+/** True when a parse error means the transcript is partial (aborted, read failure, or unfinished tool call). */
+function isIncompleteParseError(msg) {
+  return /parse aborted|read error|incomplete|truncated/i.test(String(msg == null ? '' : msg));
+}
+
+/** Banner warning that the transcript is partial; empty string when nothing indicates that. */
+export function renderParseBanner(parseErrors) {
+  const n = (parseErrors || []).filter(isIncompleteParseError).length;
+  if (!n) return '';
+  return '<div class="parse-warning" role="alert" style="color:#f59e0b;font-size:11px;margin-bottom:4px;">'
+    + 'Transcript may be incomplete (' + n + ' parse issue' + (n === 1 ? '' : 's') + '). See the Errors tab for details.</div>';
+}
+
+export function renderErrors(errors, parseErrors) {
   const errs = errors || [];
-  if (!errs.length) return '<div class="tab-empty">No errors</div>';
-  return '<div class="errors-list">' + errs.map((e) =>
+  const perrs = parseErrors || [];
+  if (!errs.length && !perrs.length) return '<div class="tab-empty">No errors</div>';
+  const toolHtml = errs.length ? '<div class="errors-list">' + errs.map((e) =>
     '<div class="error-item"><strong>' + esc(e.tool) + '</strong>: ' + esc(e.message)
-    + (e.output ? '<pre>' + esc(e.output) + '</pre>' : '') + '</div>').join('') + '</div>';
+    + (e.output ? '<pre>' + esc(e.output) + '</pre>' : '') + '</div>').join('') + '</div>' : '';
+  const parseHtml = perrs.length ? '<div class="parse-errors-list"><div class="tool-detail-label">Parse errors ('
+    + perrs.length + ')</div><ul>' + perrs.map((m) => '<li>' + esc(m) + '</li>').join('') + '</ul></div>' : '';
+  return toolHtml + parseHtml;
 }
 
 // Row expand/collapse for the tool trace. Delegated because bodies are x-html
@@ -180,11 +197,10 @@ export function renderDetailPanel(transcript, activeTab) {
   const bodies = {
     'tool-trace': renderToolTrace(t.toolCalls),
     'full-transcript': renderTranscript(t.messages),
-    'errors-tab': renderErrors(t.errors),
+    'errors-tab': renderErrors(t.errors, t.parseErrors),
   };
-  const counts = { 'tool-trace': t.toolCalls.length, 'full-transcript': t.messages.length, 'errors-tab': t.errors.length };
-  const warn = t.parseErrors.length
-    ? '<div class="parse-warning">' + t.parseErrors.length + ' line(s) could not be parsed</div>' : '';
+  const counts = { 'tool-trace': t.toolCalls.length, 'full-transcript': t.messages.length, 'errors-tab': t.errors.length + t.parseErrors.length };
+  const warn = renderParseBanner(t.parseErrors);
   return '<div class="transcript-panel">'
     + '<div class="tab-bar">'
     + DETAIL_TABS.map((x) => '<button class="tab-btn' + (x.id === active ? ' active' : '') + '" data-tab="' + x.id + '">'
@@ -233,6 +249,6 @@ if (typeof document !== 'undefined') {
 if (typeof window !== 'undefined') {
   window._ccTranscriptViewer = {
     DETAIL_TABS, normalizeTranscript, renderToolTrace, renderTranscript, renderErrors,
-    renderDetailPanel, fetchAgentTranscript,
+    renderParseBanner, renderDetailPanel, fetchAgentTranscript,
   };
 }
