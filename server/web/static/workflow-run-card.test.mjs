@@ -60,3 +60,37 @@ test('javascript: urls are not treated as links', () => {
   const entries = workflowRunResultLinks({ bad: 'javascript:alert(1)' });
   assert.equal(entries[0].isUrl, false);
 });
+
+// --- agent card summary -----------------------------------------------------
+import { renderAgentCard, humanizeTokens, formatTiming, interruptStatusText } from './workflow-run-card.js';
+
+test('renderAgentCard shows badges, humanized tokens, timing', () => {
+  const html = renderAgentCard({
+    id: 'a', status: 'complete', tools_used: ['Bash', 'Read', 'Skill'],
+    token_count: { input: 15200, output: 3400, cache_write: 46298, cache_read: 0 }, timing_ms: 144392,
+  });
+  for (const s of ['Bash', 'Read', 'Skill', '15.2K', '3.4K', '2m 24s']) assert.ok(html.includes(s), s);
+});
+
+test('camelCase token fields also work', () => {
+  const html = renderAgentCard({ status: 'complete', tokenCount: { input: 15200, output: 3400 }, timingMs: 144392 });
+  assert.ok(html.includes('15.2K') && html.includes('2m 24s'));
+});
+
+test('humanize and timing helpers', () => {
+  assert.equal(humanizeTokens(46298), '46.3K');
+  assert.equal(humanizeTokens(950), '950');
+  assert.equal(formatTiming(45000), '45s');
+  assert.equal(formatTiming(0), '');
+});
+
+test('interrupt button enabled only for running/stale', () => {
+  assert.ok(!renderAgentCard({ status: 'running' }).includes('disabled'));
+  assert.ok(!renderAgentCard({ status: 'stale' }).includes('disabled'));
+  for (const st of ['complete', 'pending']) assert.ok(renderAgentCard({ status: st }).includes('disabled'));
+});
+
+test('interruptStatusText', () => {
+  assert.equal(interruptStatusText({ responded: true, statusResponse: { lastToolName: 'Bash' } }), 'Interrupted: Bash');
+  assert.match(interruptStatusText({ responded: false }), /no activity/);
+});

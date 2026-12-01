@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-01
+
+- [0d0157c](https://github.com/lankeami/claude-control/commit/0d0157c549c71fd0038c830664b18bff0267c835) fix: interrupt signals session regardless of agent status; add scope field
+- [24f0cdb](https://github.com/lankeami/claude-control/commit/24f0cdb823a7821b9793d3f9e596b9ea737ff03c) feat: surface parse errors and incomplete-transcript warning in detail panel
+- [9ff6571](https://github.com/lankeami/claude-control/commit/9ff65719cef16b91e31432495e72596c637d60ec) Fix: use lowercase cache_write/cache_read in token summary.
+- [733177e](https://github.com/lankeami/claude-control/commit/733177e851154f37ee473af9f45d7e0215daa53b) feat: add detail panel rendering (tool trace, transcript, errors tabs)
+- [6544fa4](https://github.com/lankeami/claude-control/commit/6544fa433d28a7292dc916c688a9426c992d6293) feat: add detail panel structure with tabs (tool trace, transcript, errors)
+  Adds transcript-viewer.js, a Details toggle per workflow agent, loading/404/408/error states.
+- [5b0fd89](https://github.com/lankeami/claude-control/commit/5b0fd897012dea01d6589aadc74178b46f7f7116) feat: add card UI with tool badges, token summary, timing, and interrupt button
+- [44db535](https://github.com/lankeami/claude-control/commit/44db53537d624d90fab291dafd89a37c5d51d59c) feat: add GET /api/workflows/{runId}/agents/{agentId}/transcript endpoint
+- [b6166fd](https://github.com/lankeami/claude-control/commit/b6166fd0d8581ee382d1265c536ab069575e848e) chore: clarify malformed content array parse error wording
+- [b43dcdc](https://github.com/lankeami/claude-control/commit/b43dcdc3d65d74bf0e0f88a9a554bc9f634c8767) fix: transcript parser returns partial data on timeout, surfaces malformed content, robust timing and token handling
+- [aad2d72](https://github.com/lankeami/claude-control/commit/aad2d726d1bd555d4c71fa9af8d703ee6a446abd) feat: add agent interrupt API and signal handling
+- [dec7383](https://github.com/lankeami/claude-control/commit/dec7383355799f515da400b0c2afd449b77971c1) feat: extend WorkflowAgentStatus with card summary data (tools, tokens, timing)
+- [9d9bf05](https://github.com/lankeami/claude-control/commit/9d9bf0553ed5baed8531ea04ece5d18163eee7e0) feat: add transcript parser with JSONL parsing and soft error handling
+
 ## 2026-11-30
 
 - [6ea01cd](https://github.com/lankeami/claude-control/commit/6ea01cd0adad1bef6b72179d30e632004dcc9874) feat: add skill enforcement mode toggle to web UI session settings (#362)

@@ -177,6 +177,8 @@ document.addEventListener('alpine:init', () => {
     // pushed on the per-session SSE stream, keyed by run_id. Distinct from
     // the prompt-workflow engine state above.
     toolWorkflowRuns: [],
+    agentInterrupt: {},
+    agentDetail: {},
     selectedToolWorkflowRunId: null,
 
     // Pipeline runs state
@@ -4699,6 +4701,56 @@ Please review this PR and provide feedback.`;
             return r;
         });
         if (changed) this.loadPipelineRuns();
+    },
+
+    // Interrupt one workflow subagent. Shows inline status (last-known activity)
+    // for 3s, then re-enables the button.
+    async interruptWorkflowAgent(runId, agentId) {
+        if (!runId || !agentId) return;
+        const set = (v) => { this.agentInterrupt = { ...this.agentInterrupt, [agentId]: v }; };
+        set({ busy: true });
+        let state = {};
+        try {
+            const resp = await fetch('/api/workflows/' + encodeURIComponent(runId) + '/agents/' + encodeURIComponent(agentId) + '/interrupt', {
+                method: 'POST',
+                headers: { 'Authorization': 'Bearer ' + this.apiKey, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reason: 'User triggered' })
+            });
+            if (resp.ok) {
+                state = { busy: false, message: window._ccInterruptStatusText(await resp.json()) };
+            } else {
+                state = { busy: false, error: true, message: 'Interrupt failed (' + resp.status + ')' };
+            }
+        } catch (err) {
+            state = { busy: false, error: true, message: 'Interrupt error: ' + err.message };
+        }
+        set(state);
+        setTimeout(() => {
+            if (this.agentInterrupt[agentId]?.message === state.message) set({ busy: false });
+        }, 3000);
+    },
+
+    // Expandable transcript detail panel for one workflow agent.
+    // agentDetail[agentId] = { open, loading, error, partial, missing, data, tab }
+    async toggleAgentDetail(runId, agentId) {
+        if (!runId || !agentId) return;
+        const cur = this.agentDetail[agentId] || {};
+        const set = (v) => { this.agentDetail = { ...this.agentDetail, [agentId]: { ...(this.agentDetail[agentId] || {}), ...v } }; };
+        if (cur.open) { set({ open: false }); return; }
+        set({ open: true, tab: cur.tab || 'tool-trace' });
+        if (cur.data || cur.loading) return;
+        await this.loadAgentDetail(runId, agentId);
+    },
+
+    async loadAgentDetail(runId, agentId) {
+        const set = (v) => { this.agentDetail = { ...this.agentDetail, [agentId]: { ...(this.agentDetail[agentId] || {}), ...v } }; };
+        set({ loading: true, error: null, missing: false, partial: false });
+        const r = await window._ccTranscriptViewer.fetchAgentTranscript(fetch.bind(window), this.apiKey, runId, agentId);
+        set({ loading: false, error: r.error, partial: r.partial, missing: !r.error && !r.data, data: r.data });
+    },
+
+    setAgentDetailTab(agentId, tab) {
+        this.agentDetail = { ...this.agentDetail, [agentId]: { ...(this.agentDetail[agentId] || {}), tab } };
     },
 
     // Force kill a session's process (for stuck tool workflow runs).

@@ -62,8 +62,93 @@ export function workflowRunResultLinks(result) {
   return entries;
 }
 
+/** Humanize a token count: 15200 -> "15.2K", 46298 -> "46.3K", 1500000 -> "1.5M". */
+export function humanizeTokens(n) {
+  n = Number(n) || 0;
+  if (n < 1000) return String(n);
+  if (n < 1000000) return (Math.round(n / 100) / 10).toFixed(1) + 'K';
+  return (Math.round(n / 100000) / 10).toFixed(1) + 'M';
+}
+
+/** Format milliseconds: 144392 -> "2m 24s", 45000 -> "45s", 3725000 -> "1h 2m". */
+export function formatTiming(ms) {
+  const total = Math.round((Number(ms) || 0) / 1000);
+  if (total <= 0) return '';
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return h + 'h ' + m + 'm';
+  if (m > 0) return m + 'm ' + s + 's';
+  return s + 's';
+}
+
+/**
+ * Normalize the agent's token_count (Go emits snake_case keys: input, output,
+ * cache_write, cache_read; camelCase accepted too) into {input,output,cacheWrite,cacheRead}.
+ */
+export function agentTokens(agent) {
+  const t = (agent && (agent.token_count || agent.tokenCount)) || null;
+  if (!t) return null;
+  const pick = (a, b) => Number(t[a] !== undefined ? t[a] : t[b]) || 0;
+  return {
+    input: pick('input', 'input'),
+    output: pick('output', 'output'),
+    cacheWrite: pick('cache_write', 'cacheWrite'),
+    cacheRead: pick('cache_read', 'cacheRead'),
+  };
+}
+
+/** The Interrupt button is enabled only for running or stale agents. */
+export function canInterruptAgent(agent) {
+  return !!agent && (agent.status === 'running' || agent.status === 'stale');
+}
+
+/** Card summary: tool badges, humanized tokens, formatted timing (always computed). */
+export function agentCardSummary(agent) {
+  const tokens = agentTokens(agent);
+  const timingMs = (agent && (agent.timing_ms !== undefined ? agent.timing_ms : agent.timingMs)) || 0;
+  const tools = (agent && (agent.tools_used || agent.toolsUsed)) || [];
+  return {
+    tools: Array.isArray(tools) ? tools : [],
+    tokens: tokens && {
+      input: humanizeTokens(tokens.input),
+      output: humanizeTokens(tokens.output),
+      cacheWrite: humanizeTokens(tokens.cacheWrite),
+      cacheRead: humanizeTokens(tokens.cacheRead),
+    },
+    timing: formatTiming(timingMs),
+    canInterrupt: canInterruptAgent(agent),
+  };
+}
+
+/** One-line inline status from an InterruptResponse (shown for ~3s). */
+export function interruptStatusText(res) {
+  if (!res) return 'Interrupted';
+  const st = res.statusResponse;
+  if (!res.responded || !st) return 'Interrupt sent (no activity yet)';
+  const last = st.lastToolName ? st.lastToolName : st.lastKnownStatus;
+  return 'Interrupted: ' + (last || 'idle');
+}
+
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** HTML-string rendering of the card summary (used by tests / non-Alpine callers). */
+export function renderAgentCard(agent) {
+  const sum = agentCardSummary(agent);
+  const badges = sum.tools.map((t) => '<span class="tool-badge">' + esc(t) + '</span>').join('');
+  const tok = sum.tokens
+    ? '<span class="token-summary">' + sum.tokens.input + ' in / ' + sum.tokens.output + ' out</span>'
+    : '';
+  const time = sum.timing ? '<span class="agent-timing">' + esc(sum.timing) + '</span>' : '';
+  const btn = '<button class="interrupt-btn"' + (sum.canInterrupt ? '' : ' disabled') + '>Interrupt</button>';
+  return '<div class="agent-card-summary">' + badges + tok + time + btn + '</div>';
+}
+
 if (typeof window !== 'undefined') {
   window._ccUpsertWorkflowRun = upsertWorkflowRun;
   window._ccWorkflowRunResultLinks = workflowRunResultLinks;
   window._ccMarkSessionRunsTerminal = markSessionRunsTerminal;
+  window._ccAgentCardSummary = agentCardSummary;
+  window._ccInterruptStatusText = interruptStatusText;
 }
