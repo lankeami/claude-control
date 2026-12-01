@@ -270,16 +270,24 @@ func TestInterruptEndpoint(t *testing.T) {
 		}
 	})
 
-	t.Run("409 agent complete or pending", func(t *testing.T) {
+	t.Run("200 agent complete or pending still signals session", func(t *testing.T) {
 		ts, _, mock, sid := setupInterruptTest(t)
 		mock.SetInteractiveRunning(sid, true)
 		for _, id := range []string{"a-done", "a-pend"} {
-			if got := postInterrupt(t, ts, "run1", id, `{}`).StatusCode; got != http.StatusConflict {
-				t.Errorf("%s: expected 409, got %d", id, got)
+			resp := postInterrupt(t, ts, "run1", id, `{}`)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("%s: expected 200, got %d", id, resp.StatusCode)
+			}
+			var out managed.InterruptResponse
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			if out.Scope != "session" {
+				t.Errorf("%s: expected scope session, got %q", id, out.Scope)
 			}
 		}
-		if mock.InterruptInteractiveCount() != 0 {
-			t.Error("no signal should be sent for non-running agents")
+		if mock.InterruptInteractiveCount() != 2 {
+			t.Errorf("expected 2 ESC, got %d", mock.InterruptInteractiveCount())
 		}
 	})
 

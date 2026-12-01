@@ -22,9 +22,6 @@ const interruptPollInterval = 25 * time.Millisecond
 const interruptTailBytes = 256 * 1024
 
 var (
-	// ErrAgentNotRunning is returned when the target agent is not in the
-	// "running" state (complete, pending, or unknown).
-	ErrAgentNotRunning = errors.New("agent not running")
 	// ErrSessionNotRunning is returned when the session that owns the agent
 	// has no live process to signal.
 	ErrSessionNotRunning = errors.New("session not running")
@@ -55,6 +52,9 @@ type InterruptResponse struct {
 	SignalSent     string       `json:"signalSent"` // "ESC" (PTY) or "SIGINT" (process)
 	Responded      bool         `json:"responded"`
 	StatusResponse *AgentStatus `json:"statusResponse,omitempty"`
+	// Scope is always "session": the interrupt stops the entire workflow turn,
+	// not just the targeted agent.
+	Scope string `json:"scope"`
 }
 
 // AgentSignaler is the subset of Manager used to deliver an interrupt to the
@@ -82,11 +82,11 @@ type AgentInterruptTarget struct {
 // have no PID of their own: the signal goes to the owning session (ESC for a
 // PTY session, SIGINT for a print-mode process), which interrupts the
 // in-flight turn and its subagents.
+//
+// The agent's own status is deliberately not checked: the journal can be stale
+// (an agent shown as complete/pending may still be live), and the signal
+// targets the whole session anyway. Only a session with no live process fails.
 func InterruptAgent(sig AgentSignaler, t AgentInterruptTarget, reason string) (*InterruptResponse, error) {
-	if t.AgentStatus != "running" {
-		return nil, ErrAgentNotRunning
-	}
-
 	transcript := ""
 	if t.RunDir != "" {
 		transcript = filepath.Join(t.RunDir, "agent-"+t.AgentID+".jsonl")
@@ -140,6 +140,7 @@ func InterruptAgent(sig AgentSignaler, t AgentInterruptTarget, reason string) (*
 		SignalSent:     signalName,
 		Responded:      responded,
 		StatusResponse: status,
+		Scope:          "session",
 	}, nil
 }
 

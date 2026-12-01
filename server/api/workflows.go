@@ -355,9 +355,13 @@ func (s *Server) findWorkflowRun(runID string) (string, managed.WorkflowRunSnaps
 // POST /api/workflows/{runId}/agents/{agentId}/interrupt.
 //
 //	404 run or agent unknown
-//	409 agent not running, or its session has no live process
+//	409 the session has no live process (agent status is not checked)
 //	200 interrupt sent; "responded":false means the agent's transcript showed
 //	    no activity within the timeout (soft condition, still 200)
+//
+// Design note: interrupting an agent interrupts the entire workflow turn.
+// Subagents have no process of their own, so the signal goes to the owning
+// session; the response reports "scope":"session" so the UI can say so.
 func (s *Server) interruptWorkflowAgent(w http.ResponseWriter, r *http.Request) {
 	runID := r.PathValue("runId")
 	agentID := r.PathValue("agentId")
@@ -403,7 +407,7 @@ func (s *Server) interruptWorkflowAgent(w http.ResponseWriter, r *http.Request) 
 
 	res, err := managed.InterruptAgent(s.manager, target, req.Reason)
 	if err != nil {
-		if errors.Is(err, managed.ErrAgentNotRunning) || errors.Is(err, managed.ErrSessionNotRunning) {
+		if errors.Is(err, managed.ErrSessionNotRunning) {
 			log.Printf("workflow %s agent %s: interrupt rejected: %v", runID, agentID, err)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusConflict)

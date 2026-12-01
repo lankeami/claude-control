@@ -117,15 +117,15 @@ func TestInterruptStaleAgent(t *testing.T) {
 	}
 }
 
-func TestInterruptCompletedAgent(t *testing.T) {
+func TestInterruptNonRunningAgentStillSignals(t *testing.T) {
 	for _, status := range []string{"complete", "pending", ""} {
 		sig := &fakeSignaler{interactive: true}
 		res, err := InterruptAgent(sig, target("", status), "User triggered")
-		if err == nil || err.Error() != "agent not running" || !errors.Is(err, ErrAgentNotRunning) {
-			t.Errorf("status %q: expected 'agent not running', got res=%v err=%v", status, res, err)
+		if err != nil {
+			t.Fatalf("status %q: unexpected error %v", status, err)
 		}
-		if sig.esc != 0 || sig.intr != 0 {
-			t.Errorf("status %q: signal must not be sent", status)
+		if sig.esc != 1 || res.Scope != "session" {
+			t.Errorf("status %q: expected signal and session scope, got esc=%d res=%+v", status, sig.esc, res)
 		}
 	}
 }
