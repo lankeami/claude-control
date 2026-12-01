@@ -2,6 +2,7 @@
 
 ## 2026-12-01
 
+- [0d0157c](https://github.com/lankeami/claude-control/commit/0d0157c549c71fd0038c830664b18bff0267c835) fix: interrupt signals session regardless of agent status; add scope field
 - [24f0cdb](https://github.com/lankeami/claude-control/commit/24f0cdb823a7821b9793d3f9e596b9ea737ff03c) feat: surface parse errors and incomplete-transcript warning in detail panel
 - [9ff6571](https://github.com/lankeami/claude-control/commit/9ff65719cef16b91e31432495e72596c637d60ec) Fix: use lowercase cache_write/cache_read in token summary.
 - [733177e](https://github.com/lankeami/claude-control/commit/733177e851154f37ee473af9f45d7e0215daa53b) feat: add detail panel rendering (tool trace, transcript, errors tabs)
