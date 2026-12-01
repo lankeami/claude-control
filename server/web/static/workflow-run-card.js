@@ -83,18 +83,18 @@ export function formatTiming(ms) {
 }
 
 /**
- * Normalize the agent's token_count (Go emits untagged keys: Input, Output,
- * CacheWrite, CacheRead; camelCase accepted too) into {input,output,cacheWrite,cacheRead}.
+ * Normalize the agent's token_count (Go emits snake_case keys: input, output,
+ * cache_write, cache_read; camelCase accepted too) into {input,output,cacheWrite,cacheRead}.
  */
 export function agentTokens(agent) {
   const t = (agent && (agent.token_count || agent.tokenCount)) || null;
   if (!t) return null;
   const pick = (a, b) => Number(t[a] !== undefined ? t[a] : t[b]) || 0;
   return {
-    input: pick('Input', 'input'),
-    output: pick('Output', 'output'),
-    cacheWrite: pick('CacheWrite', 'cacheWrite'),
-    cacheRead: pick('CacheRead', 'cacheRead'),
+    input: pick('input', 'input'),
+    output: pick('output', 'output'),
+    cacheWrite: pick('cache_write', 'cacheWrite'),
+    cacheRead: pick('cache_read', 'cacheRead'),
   };
 }
 

@@ -67,7 +67,7 @@ import { renderAgentCard, humanizeTokens, formatTiming, interruptStatusText } fr
 test('renderAgentCard shows badges, humanized tokens, timing', () => {
   const html = renderAgentCard({
     id: 'a', status: 'complete', tools_used: ['Bash', 'Read', 'Skill'],
-    token_count: { Input: 15200, Output: 3400, CacheWrite: 46298, CacheRead: 0 }, timing_ms: 144392,
+    token_count: { input: 15200, output: 3400, cache_write: 46298, cache_read: 0 }, timing_ms: 144392,
   });
   for (const s of ['Bash', 'Read', 'Skill', '15.2K', '3.4K', '2m 24s']) assert.ok(html.includes(s), s);
 });
