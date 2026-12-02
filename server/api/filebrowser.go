@@ -8,40 +8,63 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 type fileBrowserEntry struct {
-	Name  string `json:"name"`
-	Path  string `json:"path"`
-	IsDir bool   `json:"is_dir"`
-	Size  int64  `json:"size"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	IsDir    bool   `json:"is_dir"`
+	Size     int64  `json:"size"`
+	Modified string `json:"modified"`
 }
 
-// handleFileBrowser lists files and directories at the given path, scoped to
-// the managed session's CWD. Hidden files (names starting with ".") are
-// excluded by default unless ?hidden=true is set.
+// fileBrowserRoot returns the configured root boundary for the file browser.
+// When set, all paths must resolve within this directory. When empty, no
+// boundary is enforced and the browser can access any path on the host.
+func fileBrowserRoot() string {
+	return os.Getenv("FILEBROWSER_ROOT")
+}
+
+// pathWithinRoot checks whether resolved is inside the root boundary.
+// If root is empty, all paths are allowed.
+func pathWithinRoot(resolved, root string) bool {
+	if root == "" {
+		return true
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		resolvedRoot = root
+	}
+	if resolved == resolvedRoot {
+		return true
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolved)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// handleFileBrowser lists files and directories at the given path. No session
+// scoping — the browser can access any directory on the host (subject to the
+// optional FILEBROWSER_ROOT boundary). Defaults to $HOME when no path is given.
+// Hidden files (names starting with ".") are excluded unless ?hidden=true.
 func (s *Server) handleFileBrowser(w http.ResponseWriter, r *http.Request) {
-	sessionID := r.URL.Query().Get("session_id")
 	dirPath := r.URL.Query().Get("path")
 	showHidden := r.URL.Query().Get("hidden") == "true"
 
-	if sessionID == "" {
-		http.Error(w, `{"error":"session_id is required"}`, http.StatusBadRequest)
-		return
-	}
-
-	sess, err := s.store.GetSessionByID(sessionID)
-	if err != nil {
-		http.Error(w, `{"error":"session not found"}`, http.StatusNotFound)
-		return
-	}
-
 	if dirPath == "" {
-		dirPath = sess.EffectiveCWD()
+		home, err := os.UserHomeDir()
+		if err != nil {
+			http.Error(w, `{"error":"cannot determine home directory"}`, http.StatusInternalServerError)
+			return
+		}
+		dirPath = home
 	}
 
 	// Resolve to absolute and clean
-	dirPath, err = filepath.Abs(dirPath)
+	dirPath, err := filepath.Abs(dirPath)
 	if err != nil {
 		http.Error(w, `{"error":"invalid path"}`, http.StatusBadRequest)
 		return
@@ -54,10 +77,10 @@ func (s *Server) handleFileBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Security: path must be within session CWD (no temp dir allowance for browsing)
-	cwd := sess.EffectiveCWD()
-	if !pathWithinCWD(resolved, cwd) {
-		http.Error(w, `{"error":"path is outside session working directory"}`, http.StatusForbidden)
+	// Security: if a root boundary is configured, path must be within it
+	root := fileBrowserRoot()
+	if !pathWithinRoot(resolved, root) {
+		http.Error(w, `{"error":"path is outside allowed root"}`, http.StatusForbidden)
 		return
 	}
 
@@ -83,15 +106,16 @@ func (s *Server) handleFileBrowser(w http.ResponseWriter, r *http.Request) {
 		if !showHidden && strings.HasPrefix(name, ".") {
 			continue
 		}
-		info, err := e.Info()
+		fi, err := e.Info()
 		if err != nil {
 			continue
 		}
 		entries = append(entries, fileBrowserEntry{
-			Name:  name,
-			Path:  filepath.Join(dirPath, name),
-			IsDir: e.IsDir(),
-			Size:  info.Size(),
+			Name:     name,
+			Path:     filepath.Join(dirPath, name),
+			IsDir:    e.IsDir(),
+			Size:     fi.Size(),
+			Modified: fi.ModTime().UTC().Format(time.RFC3339),
 		})
 	}
 
@@ -107,9 +131,16 @@ func (s *Server) handleFileBrowser(w http.ResponseWriter, r *http.Request) {
 		entries = []fileBrowserEntry{}
 	}
 
+	parent := filepath.Dir(dirPath)
+	if parent == dirPath {
+		// At filesystem root — no parent
+		parent = ""
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"current": dirPath,
+		"parent":  parent,
 		"entries": entries,
 	})
 }
@@ -117,33 +148,34 @@ func (s *Server) handleFileBrowser(w http.ResponseWriter, r *http.Request) {
 const fileBrowserMaxSize = 1 << 20 // 1MB
 
 // handleFileBrowserContent returns the content of a single file, with binary
-// detection and 1MB truncation.
+// detection and 1MB truncation. No session scoping — subject to the optional
+// FILEBROWSER_ROOT boundary.
 func (s *Server) handleFileBrowserContent(w http.ResponseWriter, r *http.Request) {
-	sessionID := r.URL.Query().Get("session_id")
 	filePath := r.URL.Query().Get("path")
 
-	if sessionID == "" || filePath == "" {
-		http.Error(w, `{"error":"session_id and path are required"}`, http.StatusBadRequest)
+	if filePath == "" {
+		http.Error(w, `{"error":"path is required"}`, http.StatusBadRequest)
 		return
 	}
 
-	sess, err := s.store.GetSessionByID(sessionID)
+	// Resolve to absolute
+	filePath, err := filepath.Abs(filePath)
 	if err != nil {
-		http.Error(w, `{"error":"session not found"}`, http.StatusNotFound)
+		http.Error(w, `{"error":"invalid path"}`, http.StatusBadRequest)
 		return
 	}
 
-	// Resolve symlinks
+	// Resolve symlinks for security check
 	resolved, err := filepath.EvalSymlinks(filePath)
 	if err != nil {
 		http.Error(w, `{"error":"file not found"}`, http.StatusNotFound)
 		return
 	}
 
-	// Security: must be within session CWD
-	cwd := sess.EffectiveCWD()
-	if !pathWithinCWD(resolved, cwd) {
-		http.Error(w, `{"error":"file is outside session working directory"}`, http.StatusForbidden)
+	// Security: if a root boundary is configured, path must be within it
+	root := fileBrowserRoot()
+	if !pathWithinRoot(resolved, root) {
+		http.Error(w, `{"error":"file is outside allowed root"}`, http.StatusForbidden)
 		return
 	}
 
@@ -187,23 +219,7 @@ func (s *Server) handleFileBrowserContent(w http.ResponseWriter, r *http.Request
 		"exists":    true,
 		"truncated": truncated,
 		"binary":    binary,
+		"size":      info.Size(),
+		"modified":  info.ModTime().UTC().Format(time.RFC3339),
 	})
-}
-
-// pathWithinCWD checks if the resolved path is within the session CWD only
-// (no temp dir fallback, unlike pathWithinAllowedRoots). Used for the file
-// browser which should strictly scope to the project directory.
-func pathWithinCWD(resolved, cwd string) bool {
-	if cwd == "" {
-		return false
-	}
-	resolvedCWD, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		resolvedCWD = cwd
-	}
-	rel, err := filepath.Rel(resolvedCWD, resolved)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

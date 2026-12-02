@@ -78,6 +78,23 @@ document.addEventListener('alpine:init', () => {
     fileTreeData: [],
     gitInfo: null,
 
+    // Standalone file browser panel state
+    fbPanelOpen: false,
+    fbPath: '',
+    fbEntries: [],
+    fbParent: '',
+    fbLoading: false,
+    fbError: '',
+    fbShowHidden: false,
+    fbFileContent: '',
+    fbFileLoading: false,
+    fbFilePath: '',
+    fbFileBinary: false,
+    fbFileTruncated: false,
+    fbFileSize: 0,
+    fbFileModified: '',
+    fbFilter: '',
+
     // Issues provider tabs
     issuesProvider: 'github', // 'github' | 'jira' | 'asana' | 'google_tasks'
 
@@ -3678,6 +3695,182 @@ Please review this PR and provide feedback.`;
       this.viewerContent = '';
       this.viewerFullHtml = '';
       this.viewerFileType = '';
+    },
+
+    // --- Standalone File Browser Panel ---
+
+    async openFileBrowserPanel(path) {
+      this.fbPanelOpen = true;
+      this.fbFilePath = '';
+      this.fbFileContent = '';
+      this.fbError = '';
+      this.fbFilter = '';
+      await this.fbNavigate(path || '');
+    },
+
+    closeFileBrowserPanel() {
+      this.fbPanelOpen = false;
+      this.fbFilePath = '';
+      this.fbFileContent = '';
+    },
+
+    async fbNavigate(path) {
+      this.fbLoading = true;
+      this.fbError = '';
+      this.fbFilePath = '';
+      this.fbFileContent = '';
+      this.fbFilter = '';
+      try {
+        const params = new URLSearchParams();
+        if (path) params.set('path', path);
+        if (this.fbShowHidden) params.set('hidden', 'true');
+        const resp = await fetch('/api/filebrowser?' + params, {
+          headers: { 'Authorization': 'Bearer ' + this.apiKey }
+        });
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => ({}));
+          this.fbError = errData.error || 'Failed to load directory';
+          this.fbLoading = false;
+          return;
+        }
+        const data = await resp.json();
+        this.fbPath = data.current || '';
+        this.fbEntries = data.entries || [];
+        this.fbParent = data.parent || '';
+      } catch (e) {
+        this.fbError = 'Network error loading directory';
+      }
+      this.fbLoading = false;
+    },
+
+    async fbOpenFile(entry) {
+      if (entry.is_dir) {
+        await this.fbNavigate(entry.path);
+        return;
+      }
+      this.fbFileLoading = true;
+      this.fbFilePath = entry.path;
+      this.fbFileContent = '';
+      this.fbFileBinary = false;
+      this.fbFileTruncated = false;
+      this.fbFileSize = entry.size || 0;
+      this.fbFileModified = entry.modified || '';
+      try {
+        const params = new URLSearchParams({ path: entry.path });
+        const resp = await fetch('/api/filebrowser/content?' + params, {
+          headers: { 'Authorization': 'Bearer ' + this.apiKey }
+        });
+        if (!resp.ok) {
+          this.fbFileContent = 'Error loading file.';
+          this.fbFileLoading = false;
+          return;
+        }
+        const data = await resp.json();
+        this.fbFileBinary = data.binary || false;
+        this.fbFileTruncated = data.truncated || false;
+        this.fbFileSize = data.size || 0;
+        this.fbFileModified = data.modified || '';
+        if (data.binary) {
+          this.fbFileContent = '';
+        } else {
+          this.fbFileContent = data.content || '';
+        }
+      } catch (e) {
+        this.fbFileContent = 'Error loading file.';
+      }
+      this.fbFileLoading = false;
+    },
+
+    fbCloseFile() {
+      this.fbFilePath = '';
+      this.fbFileContent = '';
+      this.fbFileBinary = false;
+      this.fbFileTruncated = false;
+    },
+
+    async fbToggleHidden() {
+      this.fbShowHidden = !this.fbShowHidden;
+      await this.fbNavigate(this.fbPath);
+    },
+
+    async fbGoUp() {
+      if (this.fbParent) {
+        await this.fbNavigate(this.fbParent);
+      }
+    },
+
+    get fbFilteredEntries() {
+      if (!this.fbFilter) return this.fbEntries;
+      const q = this.fbFilter.toLowerCase();
+      return this.fbEntries.filter(e => e.name.toLowerCase().includes(q));
+    },
+
+    get fbBreadcrumbs() {
+      if (!this.fbPath) return [];
+      const parts = this.fbPath.replace(/\\/g, '/').split('/').filter(Boolean);
+      const crumbs = [{ label: '/', path: '/' }];
+      let current = '';
+      for (const part of parts) {
+        current += '/' + part;
+        crumbs.push({ label: part, path: current });
+      }
+      return crumbs;
+    },
+
+    fbFormatSize(bytes) {
+      if (bytes == null || bytes < 0) return '—';
+      if (bytes === 0) return '0 B';
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let i = 0;
+      let size = bytes;
+      while (size >= 1024 && i < units.length - 1) {
+        size /= 1024;
+        i++;
+      }
+      if (i === 0) return size + ' B';
+      return size.toFixed(1).replace(/\.0$/, '') + ' ' + units[i];
+    },
+
+    fbFormatTime(isoString) {
+      if (!isoString) return '—';
+      const date = new Date(isoString);
+      if (isNaN(date.getTime())) return '—';
+      const diff = Date.now() - date.getTime();
+      if (diff < 60000) return 'just now';
+      if (diff < 3600000) return Math.floor(diff / 60000) + 'm ago';
+      if (diff < 86400000) return Math.floor(diff / 3600000) + 'h ago';
+      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    },
+
+    fbHighlightedContent() {
+      if (!this.fbFileContent || this.fbFileBinary) return '';
+      const ext = (this.fbFilePath || '').split('.').pop().toLowerCase();
+      const langMap = {
+        'js': 'javascript', 'mjs': 'javascript', 'cjs': 'javascript', 'jsx': 'javascript',
+        'ts': 'typescript', 'tsx': 'typescript', 'go': 'go', 'py': 'python', 'rb': 'ruby',
+        'rs': 'rust', 'java': 'java', 'c': 'c', 'h': 'c', 'cpp': 'cpp', 'cs': 'csharp',
+        'css': 'css', 'scss': 'scss', 'html': 'xml', 'htm': 'xml', 'xml': 'xml',
+        'json': 'json', 'yaml': 'yaml', 'yml': 'yaml', 'md': 'markdown',
+        'sh': 'bash', 'bash': 'bash', 'sql': 'sql', 'swift': 'swift', 'kt': 'kotlin',
+        'r': 'r', 'lua': 'lua', 'php': 'php',
+      };
+      const lang = langMap[ext] || '';
+      const escaped = this.escapeHtml(this.fbFileContent);
+      if (lang && typeof hljs !== 'undefined') {
+        try {
+          const result = hljs.highlight(this.fbFileContent, { language: lang, ignoreIllegals: true });
+          return result.value;
+        } catch (e) {
+          return escaped;
+        }
+      }
+      return escaped;
+    },
+
+    fbFileName() {
+      if (!this.fbFilePath) return '';
+      const parts = this.fbFilePath.replace(/\\/g, '/').split('/');
+      return parts[parts.length - 1] || '';
     },
 
     // Bubble rendering
