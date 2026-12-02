@@ -34,18 +34,18 @@ func (s *Server) handleFileTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get all tracked files from git
-	allFiles, err := gitListFiles(cwd)
-	if err != nil {
-		http.Error(w, `{"error":"failed to list files: `+err.Error()+`"}`, http.StatusInternalServerError)
-		return
-	}
+	// Try git first; fall back to os.ReadDir for non-git directories
+	allFiles, gitErr := gitListFiles(cwd)
+	isGitRepo := gitErr == nil
 
-	// Get git status for changed files
-	statusMap, err := gitStatus(cwd)
-	if err != nil {
-		// Non-fatal: continue without status
-		statusMap = map[string]string{}
+	statusMap := map[string]string{}
+	if isGitRepo {
+		if sm, err := gitStatus(cwd); err == nil {
+			statusMap = sm
+		}
+	} else {
+		// No git — walk the directory tree
+		allFiles, _ = listFilesRecursive(cwd, cwd)
 	}
 
 	// Get session-touched files
@@ -96,8 +96,11 @@ func (s *Server) handleFileTree(w http.ResponseWriter, r *http.Request) {
 		entries = []fileTreeEntry{}
 	}
 
-	// Get git branch and summary info
-	gitInfo := gitSummary(cwd)
+	// Get git branch and summary info (nil when not a git repo)
+	var gitInfo interface{}
+	if isGitRepo {
+		gitInfo = gitSummary(cwd)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -402,4 +405,44 @@ func gitStatus(cwd string) (map[string]string, error) {
 	}
 
 	return result, nil
+}
+
+const maxListDepth = 8
+const maxListFiles = 5000
+
+// listFilesRecursive walks a directory tree without git, returning relative paths.
+// Skips hidden directories and respects depth/count limits.
+func listFilesRecursive(root, cwd string) ([]string, error) {
+	var files []string
+	var walk func(dir string, depth int) error
+	walk = func(dir string, depth int) error {
+		if depth > maxListDepth || len(files) >= maxListFiles {
+			return nil
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil // skip unreadable dirs
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			full := filepath.Join(dir, e.Name())
+			rel, err := filepath.Rel(cwd, full)
+			if err != nil {
+				continue
+			}
+			if e.IsDir() {
+				walk(full, depth+1)
+			} else {
+				files = append(files, rel)
+				if len(files) >= maxListFiles {
+					return nil
+				}
+			}
+		}
+		return nil
+	}
+	walk(root, 0)
+	return files, nil
 }

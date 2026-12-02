@@ -2,6 +2,8 @@
 
 ## 2026-12-02
 
+- [a9298ce](https://github.com/lankeami/claude-control/commit/a9298cea2eeeb2bb7c9c8fd01cc874e1d93d1cd9) fix: file tree works for non-git directories + file browser security hardening
+  Two fixes:
 - [42ea2c6](https://github.com/lankeami/claude-control/commit/42ea2c6e609918fae4a8b1760c2eceaf9a33d232) feat: add /api/filebrowser and /api/filebrowser/content endpoints with tests
   Add a file browser API scoped to managed session CWDs. The listing endpoint returns files and subdirectories, excludes hidden files by default (overridable with ?hidden=true), and rejects path traversal and symlink escapes with 403. The content endpoint reads text files with binary detection and 1MB truncation.
 - [32b69e9](https://github.com/lankeami/claude-control/commit/32b69e9570ed493a2abea2022e5e0ceed5da5540) feat: add file browser Alpine.js component with tests
