@@ -34,7 +34,7 @@ test('app.js defines switchToPullBranch using the head branch', () => {
   assert.match(appJs, /switchToPullBranch\(pull\)\s*\{/);
   const fn = appJs.slice(appJs.indexOf('switchToPullBranch(pull)'));
   assert.match(fn.slice(0, 1200), /head_branch/);
-  assert.match(fn.slice(0, 1200), /sendManagedMessage/);
+  assert.match(fn.slice(0, 1200), /executeShell/);
 });
 
 // Extract switchToPullBranch as a callable function for behavioral tests.
@@ -54,18 +54,19 @@ function makeCtx() {
     inputText: '',
     currentSession: { mode: 'managed' },
     sent: 0,
+    lastShellCmd: null,
     $nextTick(cb) { cb(); },
-    sendManagedMessage() { this.sent++; },
+    executeShell(opts) { this.lastShellCmd = opts.command; this.sent++; },
     sendInstruction() { this.sent++; },
   };
   return ctx;
 }
 
-test('switchToPullBranch sends a checkout prompt for a normal branch', () => {
+test('switchToPullBranch sends a checkout shell command for a normal branch', () => {
   const fn = extractSwitchToPullBranch();
   const ctx = makeCtx();
   fn.call(ctx, { number: 7, head_branch: 'feat/my-feature_1.2' });
-  assert.ok(ctx.inputText.includes('feat/my-feature_1.2'));
+  assert.ok(ctx.lastShellCmd.includes('feat/my-feature_1.2'));
   assert.equal(ctx.sent, 1);
 });
 

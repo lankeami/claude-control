@@ -148,6 +148,10 @@ func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath strin
 	apiMux.HandleFunc("GET /api/files/content", s.handleGetFileContent)
 	apiMux.HandleFunc("GET /api/files/diff", s.handleFileDiff)
 
+	// Filebrowser endpoints (directory listing and file content viewer)
+	apiMux.HandleFunc("GET /api/filebrowser", s.handleFileBrowser)
+	apiMux.HandleFunc("GET /api/filebrowser/content", s.handleFileBrowserContent)
+
 	// Skills endpoints
 	apiMux.HandleFunc("GET /api/sessions/{id}/skills", s.handleListSkills)
 	apiMux.HandleFunc("GET /api/skill-trust", s.handleListSkillTrust)

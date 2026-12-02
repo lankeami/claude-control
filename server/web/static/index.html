@@ -36,6 +36,7 @@
   <script type="module" src="/transcript-viewer.js"></script>
   <script type="module" src="/pipeline-run-view.js"></script>
   <script type="module" src="/sidebar-section-filter.js"></script>
+  <script type="module" src="/file-browser-panel.js"></script>
   <script type="module" src="/mod-bar.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/alpine.min.js"></script>
@@ -314,6 +315,17 @@
             </template>
           </div>
         </div>
+
+        <!-- File Browser Section -->
+        <div x-show="authenticated && !leftCollapsed" style="border-top:1px solid var(--border); padding:8px;" x-cloak>
+          <button class="btn btn-sm" @click="openFileBrowserPanel()"
+                  style="width:100%; font-size:12px; display:flex; align-items:center; justify-content:center; gap:4px; background:var(--surface); color:var(--text); border:1px solid var(--border);">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style="opacity:0.7">
+              <path d="M1 3.5A1.5 1.5 0 012.5 2h3.879a1.5 1.5 0 011.06.44l1.122 1.12A1.5 1.5 0 009.62 4H13.5A1.5 1.5 0 0115 5.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 011 12.5v-9zM2.5 3a.5.5 0 00-.5.5v9a.5.5 0 00.5.5h11a.5.5 0 00.5-.5v-7a.5.5 0 00-.5-.5H9.62a.5.5 0 01-.354-.146l-1.12-1.122A.5.5 0 007.793 3H2.5z"/>
+            </svg>
+            Browse Files
+          </button>
+        </div>
       </div>
 
       <!-- Left resize handle -->
@@ -573,7 +585,115 @@
                   </div>
                 </div>
               </template>
-              <template x-if="!pipelineRunViewActive() && !selectedSessionId">
+              <!-- File Browser Panel takeover -->
+              <template x-if="fbPanelOpen">
+                <div id="fb-panel" style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;">
+                  <!-- Header -->
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);flex-shrink:0;">
+                    <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="flex-shrink:0;opacity:0.7;">
+                        <path d="M1 3.5A1.5 1.5 0 012.5 2h3.879a1.5 1.5 0 011.06.44l1.122 1.12A1.5 1.5 0 009.62 4H13.5A1.5 1.5 0 0115 5.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 011 12.5v-9zM2.5 3a.5.5 0 00-.5.5v9a.5.5 0 00.5.5h11a.5.5 0 00.5-.5v-7a.5.5 0 00-.5-.5H9.62a.5.5 0 01-.354-.146l-1.12-1.122A.5.5 0 007.793 3H2.5z"/>
+                      </svg>
+                      <span style="font-weight:600;font-size:14px;">File Browser</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text-muted);cursor:pointer;">
+                        <input type="checkbox" :checked="fbShowHidden" @change="fbToggleHidden()" style="margin:0;">
+                        Hidden
+                      </label>
+                      <button @click="closeFileBrowserPanel()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:18px;line-height:1;padding:0 4px;">&times;</button>
+                    </div>
+                  </div>
+                  <!-- Breadcrumbs -->
+                  <div style="display:flex;align-items:center;gap:2px;padding:6px 12px;font-size:12px;color:var(--text-muted);border-bottom:1px solid var(--border);flex-shrink:0;overflow-x:auto;white-space:nowrap;">
+                    <template x-for="(crumb, ci) in fbBreadcrumbs" :key="crumb.path">
+                      <span style="display:inline-flex;align-items:center;gap:2px;">
+                        <span x-show="ci > 0" style="opacity:0.5;">/</span>
+                        <button @click="fbNavigate(crumb.path)"
+                                style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;padding:1px 2px;border-radius:3px;"
+                                @mouseenter="$el.style.background='var(--surface)'" @mouseleave="$el.style.background='none'"
+                                x-text="crumb.label"></button>
+                      </span>
+                    </template>
+                  </div>
+                  <!-- Split: directory list + file content -->
+                  <div style="display:flex;flex:1;min-height:0;overflow:hidden;">
+                    <!-- Directory listing -->
+                    <div style="width:320px;min-width:200px;max-width:50%;border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;"
+                         :style="fbFilePath ? '' : 'flex:1;width:auto;max-width:none;border-right:none;'">
+                      <!-- Filter -->
+                      <div style="padding:6px 8px;flex-shrink:0;" x-show="fbEntries.length > 5">
+                        <div style="position:relative;">
+                          <input x-model="fbFilter" type="text" placeholder="Filter..."
+                                 style="width:100%;box-sizing:border-box;padding:4px 24px 4px 8px;font-size:12px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;outline:none;"
+                                 @focus="$el.style.borderColor='var(--accent)'" @blur="$el.style.borderColor='var(--border)'">
+                          <button x-show="fbFilter.length > 0" @click="fbFilter = ''"
+                                  style="position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;">&times;</button>
+                        </div>
+                      </div>
+                      <!-- Loading / Error -->
+                      <div x-show="fbLoading" style="padding:16px;text-align:center;color:var(--text-muted);font-size:13px;">Loading...</div>
+                      <div x-show="fbError" style="padding:16px;text-align:center;color:#ef4444;font-size:13px;" x-text="fbError"></div>
+                      <!-- Parent directory -->
+                      <div x-show="!fbLoading && !fbError && fbParent" class="fb-entry" @click="fbGoUp()"
+                           style="display:flex;align-items:center;gap:8px;padding:6px 12px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--border);"
+                           @mouseenter="$el.style.background='var(--surface)'" @mouseleave="$el.style.background='transparent'">
+                        <span style="opacity:0.5;">&#8593;</span>
+                        <span style="color:var(--text-muted);">..</span>
+                      </div>
+                      <!-- Entries list -->
+                      <div style="flex:1;overflow-y:auto;">
+                        <template x-for="entry in fbFilteredEntries" :key="entry.path">
+                          <div class="fb-entry" @click="fbOpenFile(entry)"
+                               style="display:flex;align-items:center;gap:8px;padding:6px 12px;cursor:pointer;font-size:13px;"
+                               :style="fbFilePath === entry.path ? 'background:var(--accent-bg,rgba(59,130,246,0.1));' : ''"
+                               @mouseenter="if(fbFilePath !== entry.path) $el.style.background='var(--surface)'"
+                               @mouseleave="if(fbFilePath !== entry.path) $el.style.background='transparent'">
+                            <span style="flex-shrink:0;width:16px;text-align:center;">
+                              <template x-if="entry.is_dir">
+                                <svg width="14" height="14" viewBox="0 0 16 16" fill="var(--accent)" style="vertical-align:middle;">
+                                  <path d="M1 3.5A1.5 1.5 0 012.5 2h3.879a1.5 1.5 0 011.06.44l1.122 1.12A1.5 1.5 0 009.62 4H13.5A1.5 1.5 0 0115 5.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 011 12.5v-9z"/>
+                                </svg>
+                              </template>
+                              <template x-if="!entry.is_dir">
+                                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style="opacity:0.5;vertical-align:middle;">
+                                  <path d="M3.75 1.5a.25.25 0 00-.25.25v11.5c0 .138.112.25.25.25h8.5a.25.25 0 00.25-.25V6H9.75A1.75 1.75 0 018 4.25V1.5H3.75zm5.75.56v2.19c0 .138.112.25.25.25h2.19L9.5 2.06zM2 1.75C2 .784 2.784 0 3.75 0h5.086c.464 0 .909.184 1.237.513l3.414 3.414c.329.328.513.773.513 1.237v8.086A1.75 1.75 0 0112.25 15h-8.5A1.75 1.75 0 012 13.25V1.75z"/>
+                                </svg>
+                              </template>
+                            </span>
+                            <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" x-text="entry.name"
+                                  :style="entry.is_dir ? 'font-weight:500;' : ''"></span>
+                            <span style="font-size:11px;color:var(--text-muted);flex-shrink:0;min-width:50px;text-align:right;"
+                                  x-text="entry.is_dir ? '' : fbFormatSize(entry.size)"></span>
+                            <span style="font-size:11px;color:var(--text-muted);flex-shrink:0;min-width:65px;text-align:right;"
+                                  x-text="fbFormatTime(entry.modified)"></span>
+                          </div>
+                        </template>
+                        <div x-show="!fbLoading && !fbError && fbFilteredEntries.length === 0 && fbEntries.length > 0"
+                             style="padding:16px;text-align:center;color:var(--text-muted);font-size:13px;">No matching files</div>
+                        <div x-show="!fbLoading && !fbError && fbEntries.length === 0"
+                             style="padding:16px;text-align:center;color:var(--text-muted);font-size:13px;">Empty directory</div>
+                      </div>
+                    </div>
+                    <!-- File content viewer -->
+                    <div x-show="fbFilePath" style="flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden;">
+                      <div style="display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border);flex-shrink:0;">
+                        <span style="font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;" x-text="fbFileName()"></span>
+                        <span style="font-size:11px;color:var(--text-muted);" x-text="fbFormatSize(fbFileSize)"></span>
+                        <span style="font-size:11px;color:var(--text-muted);" x-text="fbFormatTime(fbFileModified)"></span>
+                        <button @click="fbCloseFile()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px;line-height:1;">&times;</button>
+                      </div>
+                      <div style="flex:1;overflow:auto;padding:0;">
+                        <div x-show="fbFileLoading" style="padding:16px;text-align:center;color:var(--text-muted);">Loading file...</div>
+                        <div x-show="!fbFileLoading && fbFileBinary" style="padding:16px;text-align:center;color:var(--text-muted);">Binary file -- cannot display.</div>
+                        <pre x-show="!fbFileLoading && !fbFileBinary && fbFileContent" style="margin:0;padding:12px;font-size:12px;line-height:1.5;overflow-x:auto;tab-size:4;"><code x-html="fbHighlightedContent()"></code></pre>
+                        <div x-show="fbFileTruncated" style="padding:8px 12px;font-size:11px;color:#f59e0b;border-top:1px solid var(--border);">File truncated (exceeds 1MB).</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template x-if="!pipelineRunViewActive() && !fbPanelOpen && !selectedSessionId">
                 <div class="chat-empty">
                   <div>
                     <p style="font-size:1.125rem">Select a session</p>
@@ -581,7 +701,7 @@
                   </div>
                 </div>
               </template>
-              <template x-if="!pipelineRunViewActive() && selectedSessionId && chatMessages.length === 0 && !chatLoading">
+              <template x-if="!pipelineRunViewActive() && !fbPanelOpen && selectedSessionId && chatMessages.length === 0 && !chatLoading">
                 <div class="chat-empty">
                   <div>
                     <p style="font-size:1.125rem">No messages yet</p>
@@ -590,7 +710,7 @@
                 </div>
               </template>
               <template x-for="(msg, idx) in chatMessages" :key="idx">
-                <div class="chat-item" x-show="!pipelineRunViewActive()">
+                <div class="chat-item" x-show="!pipelineRunViewActive() && !fbPanelOpen">
                   <template x-if="msg.role === 'activity'">
                     <div class="activity-pills">
                       <span class="activity-pill" :class="msg.pillState">
@@ -768,7 +888,7 @@
             <!-- Workflow tool runs are shown only in the sidebar Pipeline Runs section -->
 
             <!-- Response textarea (only when pending prompt) -->
-            <div class="response-area" x-show="currentPendingPrompt && !pipelineRunViewActive()">
+            <div class="response-area" x-show="currentPendingPrompt && !pipelineRunViewActive() && !fbPanelOpen">
               <textarea x-model="responseText" :placeholder="isPromptStale ? 'Hook timed out — will queue as instruction...' : 'Type your response...'"
                         @keydown.enter.prevent="if(!$event.shiftKey && responseText.trim()){
                           responseSending=true;
@@ -782,7 +902,7 @@
             </div>
 
             <!-- Input bar (managed mode messages OR hook-mode instructions) -->
-            <div class="instruction-bar" x-show="selectedSessionId && !currentPendingPrompt && !pipelineRunViewActive()" style="position:relative">
+            <div class="instruction-bar" x-show="selectedSessionId && !currentPendingPrompt && !pipelineRunViewActive() && !fbPanelOpen" style="position:relative">
               <!-- Jump to bottom (floats above the input bar; visible once scrolled up) -->
               <button class="jump-to-bottom" x-show="showJumpToBottom" x-cloak
                       @click="jumpToBottom()" title="Jump to bottom" aria-label="Jump to bottom">&#8595;</button>
@@ -1880,6 +2000,13 @@
           <path d="M10 6v4l3 2" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>
         </svg>
         <span>Tasks</span>
+      </button>
+      <button class="mobile-tab" :class="{ active: mobileTab === 'browse' }"
+              @click="mobileTab = 'browse'; openFileBrowserPanel()" role="tab" :aria-selected="mobileTab === 'browse'">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor">
+          <path d="M1 3.5A1.5 1.5 0 012.5 2h3.879a1.5 1.5 0 011.06.44l1.122 1.12A1.5 1.5 0 009.62 4H13.5A1.5 1.5 0 0115 5.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 011 12.5v-9z"/>
+        </svg>
+        <span>Browse</span>
       </button>
       <button class="mobile-tab" @click="mobileMenuOpen=false; openSettingsModal()" role="button" aria-label="Settings">
         <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor">

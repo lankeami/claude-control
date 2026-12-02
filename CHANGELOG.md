@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-02
+
+- [42ea2c6](https://github.com/lankeami/claude-control/commit/42ea2c6e609918fae4a8b1760c2eceaf9a33d232) feat: add /api/filebrowser and /api/filebrowser/content endpoints with tests
+  Add a file browser API scoped to managed session CWDs. The listing endpoint returns files and subdirectories, excludes hidden files by default (overridable with ?hidden=true), and rejects path traversal and symlink escapes with 403. The content endpoint reads text files with binary detection and 1MB truncation.
+- [32b69e9](https://github.com/lankeami/claude-control/commit/32b69e9570ed493a2abea2022e5e0ceed5da5540) feat: add file browser Alpine.js component with tests
+  Extract file tree logic from app.js into a testable file-browser.js module with pure functions for building directory trees, filtering, flattening visible nodes, and classifying file types. Fixes a commonPrefix bug where the shared directory was incorrectly trimmed one level up.
+
 ## 2026-12-01
 
 - [0d0157c](https://github.com/lankeami/claude-control/commit/0d0157c549c71fd0038c830664b18bff0267c835) fix: interrupt signals session regardless of agent status; add scope field
