@@ -22,9 +22,12 @@ func TestIndexHTMLPipelineRunTakeover(t *testing.T) {
 	if !strings.Contains(html, "/pipeline-run-view.js") {
 		t.Error("expected index.html to load pipeline-run-view.js")
 	}
-	// The chat empty-state must yield to the takeover view.
-	if !strings.Contains(html, "!pipelineRunViewActive() && !selectedSessionId") {
+	// The chat empty-state must yield to the takeover view (and the file browser panel).
+	if !strings.Contains(html, "!pipelineRunViewActive()") {
 		t.Error("expected chat empty-state to be guarded by !pipelineRunViewActive()")
+	}
+	if !strings.Contains(html, "!fbPanelOpen && !selectedSessionId") {
+		t.Error("expected chat empty-state to be guarded by !fbPanelOpen")
 	}
 	// The old bottom-of-chat detail panels must be gone.
 	if strings.Contains(html, "<!-- Pipeline Run Detail Panel -->") {
