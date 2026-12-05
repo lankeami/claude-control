@@ -1999,10 +1999,10 @@ body {
     margin-left: auto;
   }
 
-  /* Mobile Menu Overlay */
+  /* Mobile Menu Overlay — row layout: left rail + right content column */
   .mobile-menu-overlay {
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     position: fixed;
     top: 0;
     left: 0;
@@ -2038,18 +2038,22 @@ body {
     flex-direction: column;
     overflow: hidden;
     min-height: 0;
+    min-width: 0;
   }
 
-  /* Bottom Tab Bar — scrolls horizontally so every section stays reachable */
+  /* Left Tab Rail — vertical column, scrolls vertically */
   .mobile-tab-bar {
     display: flex;
-    border-top: 1px solid var(--border);
+    flex-direction: column;
+    border-right: 1px solid var(--border);
     background: var(--bg-secondary);
     flex-shrink: 0;
+    padding-top: env(safe-area-inset-top, 0);
     padding-bottom: env(safe-area-inset-bottom, 0);
-    overflow-x: auto;
+    overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none; /* Firefox */
+    width: 52px;
   }
 
   .mobile-tab-bar::-webkit-scrollbar {
@@ -2057,13 +2061,13 @@ body {
   }
 
   .mobile-tab {
-    flex: 1 0 auto;
-    min-width: 60px;
+    flex: 0 0 auto;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
-    padding: 8px 4px;
+    justify-content: center;
+    gap: 0;
+    padding: 10px 4px;
     border: none;
     background: transparent;
     color: var(--text-muted);
@@ -2073,8 +2077,13 @@ body {
     transition: color 0.15s;
   }
 
+  .mobile-tab span {
+    display: none;
+  }
+
   .mobile-tab.active {
     color: var(--accent);
+    background: rgba(var(--accent-rgb, 59,130,246), 0.1);
   }
 
   /* Session items in mobile menu — larger tap targets */
