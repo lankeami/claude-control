@@ -11,8 +11,8 @@ const appJs = readFileSync(join(dir, 'app.js'), 'utf8');
 // The mobile Make pane lives between the "Make Tab" and "Tasks Tab" comments.
 const makePaneStart = html.indexOf('<!-- Make Tab -->');
 const makePane = makePaneStart === -1 ? '' : html.slice(makePaneStart, html.indexOf('<!-- Tasks Tab -->'));
-// Bottom tab bar lives after the "Bottom Tab Bar" comment.
-const tabBar = html.slice(html.indexOf('<!-- Bottom Tab Bar -->'));
+// Left tab rail lives after the "Left Tab Rail" comment.
+const tabBar = html.slice(html.indexOf('<!-- Left Tab Rail -->'));
 // Mobile skills pane lives between the "Skills Tab" and "Make Tab" comments.
 const skillsPane = html.slice(html.indexOf('<!-- Skills Tab -->'), makePaneStart === -1 ? html.indexOf('<!-- Tasks Tab -->') : makePaneStart);
 
@@ -20,7 +20,7 @@ const skillsPane = html.slice(html.indexOf('<!-- Skills Tab -->'), makePaneStart
 // --- mobile UI (hamburger -> Make tab). Issue #333: nesting it as a sub-tab
 // --- inside the Skills tab made it unreachable for real users.
 
-test('bottom tab bar has a dedicated Make tab', () => {
+test('left tab rail has a dedicated Make tab', () => {
   assert.match(tabBar, /mobileTab = 'make'; ensureMakeTargets\(\)/);
   assert.match(tabBar, /<span>Make<\/span>/);
 });
