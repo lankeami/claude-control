@@ -355,10 +355,13 @@
             <h2 x-text="selectedSessionId
               ? sessionName(sessions.find(s => s.id === selectedSessionId) || {computer_name:'',project_path:''})
               : 'Select a Session'"
+                @click="if (window.innerWidth <= 768 && selectedSessionId) { mobileTab = 'sessions'; mobileMenuOpen = true; }"
                 @dblclick="selectedSessionId && startRenameSession(selectedSessionId)"
                 :title="selectedSessionId ? 'Double-click to rename' : ''"
                 :style="selectedSessionId ? 'cursor:pointer' : ''"></h2>
           </template>
+          <span class="session-switch-chevron" x-show="selectedSessionId"
+                @click="mobileTab = 'sessions'; mobileMenuOpen = true">&#9662;</span>
           <span x-show="currentSession?.agent && currentSession.agent !== 'claude'"
                 style="font-size:11px; background:#8b5cf6; color:white; padding:1px 6px; border-radius:3px; margin-left:8px; flex-shrink:0;"
                 x-text="currentSession?.agent"></span>
