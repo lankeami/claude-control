@@ -291,6 +291,52 @@ func TestSwitchToPullBranchUsesShellNotPrompt(t *testing.T) {
 	}
 }
 
+// Issue #371: the mobile Skills tab must include a text filter input so users
+// can search/filter the skills list, matching the desktop sidebar behaviour.
+// document.querySelector('.mobile-menu-overlay [x-model="skillsTextFilter"]')
+// must NOT return null.
+func TestMobileSkillsTabHasTextFilter(t *testing.T) {
+	data, err := fs.ReadFile(staticFiles, "static/index.html")
+	if err != nil {
+		t.Fatal("failed to read index.html:", err)
+	}
+	html := string(data)
+
+	// Locate the mobile-menu-overlay section
+	mobileOverlayIdx := strings.Index(html, `class="mobile-menu-overlay"`)
+	if mobileOverlayIdx < 0 {
+		t.Fatal("expected a mobile-menu-overlay element in index.html")
+	}
+	mobileSection := html[mobileOverlayIdx:]
+
+	// Within the mobile overlay, find the skills tab content panel
+	// (x-show="mobileTab === 'skills'" is the content div, not the tab button)
+	skillsContentMarker := `x-show="mobileTab === 'skills'"`
+	skillsTabIdx := strings.Index(mobileSection, skillsContentMarker)
+	if skillsTabIdx < 0 {
+		t.Fatal("expected a skills tab content panel (x-show) inside the mobile menu overlay")
+	}
+	// Get the skills tab region up to the next x-show tab panel
+	skillsRegion := mobileSection[skillsTabIdx:]
+	nextPanelIdx := strings.Index(skillsRegion[1:], `x-show="mobileTab === '`)
+	if nextPanelIdx > 0 {
+		skillsRegion = skillsRegion[:nextPanelIdx+1]
+	} else if len(skillsRegion) > 5000 {
+		skillsRegion = skillsRegion[:5000]
+	}
+
+	// The mobile skills tab must have a skillsTextFilter input
+	if !strings.Contains(skillsRegion, `x-model="skillsTextFilter"`) {
+		t.Error("mobile Skills tab is missing a text filter input (x-model=\"skillsTextFilter\"); " +
+			"document.querySelector('.mobile-menu-overlay [x-model=\"skillsTextFilter\"]') returns null (issue #371)")
+	}
+
+	// It must also have a clear button for the filter
+	if !strings.Contains(skillsRegion, `skillsTextFilter = ''`) {
+		t.Error("mobile Skills tab text filter is missing a clear button (issue #371)")
+	}
+}
+
 // Issue #362: the enforcement mode toggle must appear in the managed session header.
 func TestSkillEnforcementModeToggleInUI(t *testing.T) {
 	data, err := fs.ReadFile(staticFiles, "static/index.html")
