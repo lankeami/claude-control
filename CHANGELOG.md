@@ -2,6 +2,8 @@
 
 ## 2026-12-09
 
+- [f8f6a22](https://github.com/lankeami/claude-control/commit/f8f6a22c17732dad3ea62c48c99e01ea5d5d3131) test: expand mobile Files filter verification for issue #371
+  Add comprehensive tests verifying the mobile Files tab filter works end-to-end: input element type, placeholder text, visibleFileNodes iteration, computed property wiring, Alpine data initialization, and conditional display gating. All 8 tests pass, confirming the HTML structure and JS data layer are correctly wired.
 - [5501264](https://github.com/lankeami/claude-control/commit/55012646d595e503738dd95cba121a470860fecc) feat: add text filter input to mobile Files tab (#371)
   The mobile Files tab was missing the filesTextFilter input that the desktop sidebar provides, making it impossible to filter the file tree on mobile devices. Add the same filter input with clear button, matching the desktop pattern. Includes a test verifying the input exists in the mobile-menu-overlay.
 - [5038ada](https://github.com/lankeami/claude-control/commit/5038adae8bb417e6b6fba5ffffa573ce1a5d2add) fix: add text filter input to mobile Skills tab (#371)
