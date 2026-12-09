@@ -1736,6 +1736,14 @@
               <span class="file-count-badge" x-show="sessionFiles.length > 0" x-text="sessionFiles.length"></span>
               <button class="file-tree-refresh" @click="loadSessionFiles(selectedSessionId)" title="Refresh">&#8635;</button>
             </div>
+            <div x-show="fileTreeData.length > 0" style="position:relative;margin-bottom:6px;">
+              <input x-model="filesTextFilter" type="text" placeholder="Filter files..."
+                     style="width:100%;box-sizing:border-box;padding:4px 24px 4px 8px;font-size:12px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;outline:none;"
+                     @focus="$el.style.borderColor='var(--accent)'" @blur="$el.style.borderColor='var(--border)'">
+              <button x-show="filesTextFilter.length > 0" @click="filesTextFilter = ''"
+                      style="position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;"
+                      title="Clear filter">&times;</button>
+            </div>
             <template x-if="visibleFileNodes.length === 0">
               <div style="color:var(--text-muted);font-size:13px;padding:8px;">No files found</div>
             </template>
