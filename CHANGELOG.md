@@ -2,6 +2,8 @@
 
 ## 2026-12-09
 
+- [5501264](https://github.com/lankeami/claude-control/commit/55012646d595e503738dd95cba121a470860fecc) feat: add text filter input to mobile Files tab (#371)
+  The mobile Files tab was missing the filesTextFilter input that the desktop sidebar provides, making it impossible to filter the file tree on mobile devices. Add the same filter input with clear button, matching the desktop pattern. Includes a test verifying the input exists in the mobile-menu-overlay.
 - [5038ada](https://github.com/lankeami/claude-control/commit/5038adae8bb417e6b6fba5ffffa573ce1a5d2add) fix: add text filter input to mobile Skills tab (#371)
   The mobile Skills tab was missing the text search/filter input that the desktop sidebar and mobile Make tab both have. This made it impossible to filter the skills list on mobile, which is especially painful with 50+ skills.
 
