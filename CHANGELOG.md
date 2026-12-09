@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-09
+
+- [5501264](https://github.com/lankeami/claude-control/commit/55012646d595e503738dd95cba121a470860fecc) feat: add text filter input to mobile Files tab (#371)
+  The mobile Files tab was missing the filesTextFilter input that the desktop sidebar provides, making it impossible to filter the file tree on mobile devices. Add the same filter input with clear button, matching the desktop pattern. Includes a test verifying the input exists in the mobile-menu-overlay.
+
 ## 2026-12-02
 
 - [42ea2c6](https://github.com/lankeami/claude-control/commit/42ea2c6e609918fae4a8b1760c2eceaf9a33d232) feat: add /api/filebrowser and /api/filebrowser/content endpoints with tests
