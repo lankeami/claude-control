@@ -165,3 +165,34 @@ func TestListSessions(t *testing.T) {
 		t.Errorf("expected 2 sessions, got %d", len(sessions))
 	}
 }
+
+// TestListSessionsIncludesModel verifies GET /api/sessions returns the stored
+// model for managed sessions, so the UI can display it without querying Claude.
+func TestListSessionsIncludesModel(t *testing.T) {
+	ts, store := newTestServer(t)
+	sess, err := store.CreateManagedSession("/proj/managed", "", 0, 0, 0)
+	if err != nil {
+		t.Fatalf("CreateManagedSession: %v", err)
+	}
+	if err := store.UpdateSessionModel(sess.ID, "claude-opus-4-5"); err != nil {
+		t.Fatalf("UpdateSessionModel: %v", err)
+	}
+
+	req := authReq("GET", ts.URL+"/api/sessions", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var sessions []map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&sessions); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("expected 1 session, got %d", len(sessions))
+	}
+	if got := sessions[0]["model"]; got != "claude-opus-4-5" {
+		t.Errorf("expected model claude-opus-4-5 in list response, got %v", got)
+	}
+}

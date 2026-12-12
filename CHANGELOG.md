@@ -2,6 +2,10 @@
 
 ## 2026-12-12
 
+- [cfd7140](https://github.com/lankeami/claude-control/commit/cfd7140ee7121aa45411679def76c82f4548509d) test: failing status-line model seeding test (issue #382, TDD red)
+  Adds server/web/static/status-line-model.test.mjs, which extracts the real selectSession and startSessionSSE methods from app.js (pr-branch-switch eval pattern) and asserts:
+- [e6a9dfe](https://github.com/lankeami/claude-control/commit/e6a9dfe024060356f815e4cf0070fca22968d9fe) test: verify GET /api/sessions includes stored model for managed sessions
+  The sessions list endpoint already serializes db.Session directly, whose Model field is tagged json:"model,omitempty" and selected in sessionColumns, so no handler change was needed. This test locks in the contract: a managed session with a stored model returns it in the list response.
 - [bcbcd22](https://github.com/lankeami/claude-control/commit/bcbcd22e5469e658181de50079eeb53a071f0941) Add update-claude-models skill and refresh model lineup to current generation
   New project skill (.claude/skills/update-claude-models) fetches the live model list and pricing from platform.claude.com docs and applies them to every hardcoded location (pricing.go, both web UI dropdowns, cost tests).
 - [8cd97aa](https://github.com/lankeami/claude-control/commit/8cd97aae7f89b941307be01e598400a23be1120c) feat: render narration messages as dimmed chat entries in web UI (#377)
