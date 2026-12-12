@@ -922,15 +922,18 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 // assistant transcript line. Each event goes out on the session SSE stream as
 // a {"type":"narration","source":"thinking"|"tool_intent",...} message and
 // into the messages table with the distinct "narration" role so /messages
-// history includes it.
+// history includes it. Everything routes through managed.EmitNarration, the
+// single guard point for the CLAUDE_CONTROLLER_NARRATION volume toggle.
 func (s *Server) emitNarration(sessionID, line string, broadcaster *managed.Broadcaster) {
 	for _, ev := range managed.ExtractNarration(line) {
 		data, err := json.Marshal(ev.Payload())
 		if err != nil {
 			continue
 		}
-		broadcaster.Send(string(data))
-		_, _ = s.store.CreateMessage(sessionID, "narration", string(data), 0)
+		managed.EmitNarration(func(payload string) {
+			broadcaster.Send(payload)
+			_, _ = s.store.CreateMessage(sessionID, "narration", payload, 0)
+		}, string(data))
 	}
 }
 
