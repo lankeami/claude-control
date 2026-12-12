@@ -831,6 +831,139 @@ exec cat`)
 	}
 }
 
+func TestTrustDialogRingBufferOverflow(t *testing.T) {
+	oldQ, oldT := interactiveReadyQuiescence, interactiveReadyTimeout
+	interactiveReadyQuiescence = 150 * time.Millisecond
+	interactiveReadyTimeout = 5 * time.Second
+	t.Cleanup(func() {
+		interactiveReadyQuiescence = oldQ
+		interactiveReadyTimeout = oldT
+	})
+	oldTxReady := transcriptReadyTimeout
+	transcriptReadyTimeout = 0
+	t.Cleanup(func() { transcriptReadyTimeout = oldTxReady })
+
+	oldGrace := dialogGracePeriod
+	dialogGracePeriod = 3 * time.Second
+	t.Cleanup(func() { dialogGracePeriod = oldGrace })
+
+	// Emit >8KB of ANSI init output BEFORE the trust dialog so the trust
+	// text is pushed out of the ring buffer. The sticky trustSeen flag in
+	// appendOutput must still detect it.
+	script := writeScript(t, `
+# Emit >8KB of ANSI escape sequences (cursor movement, color setup)
+for i in $(seq 1 500); do
+  printf '\x1b[2J\x1b[H\x1b[38;5;%dm  Loading TUI component %d...\x1b[0m\n' "$i" "$i"
+done
+# Now show the trust dialog
+printf '> 1. Yes, I \x1b[32mtrust this folder\x1b[0m\n  2. No, exit\n'
+read -r _
+echo "TRUSTED"
+exec cat`)
+	m := newTestManager("/bin/bash", script)
+	proc, err := m.EnsureInteractive("overflow1", InteractiveOpts{CWD: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.ShutdownInteractive("overflow1", time.Second)
+
+	if err := m.SendPrompt("overflow1", "hello after overflow"); err != nil {
+		t.Fatal(err)
+	}
+
+	waitFor(t, 5*time.Second, func() bool {
+		out := proc.LastOutput()
+		return strings.Contains(out, "TRUSTED") && strings.Contains(out, "hello after overflow")
+	})
+
+	if !proc.TrustSeen() {
+		t.Fatal("trustSeen flag was not set despite trust dialog appearing in PTY output")
+	}
+
+	out := proc.LastOutput()
+	trustIdx := strings.Index(out, "TRUSTED")
+	promptIdx := strings.Index(out, "hello after overflow")
+	if trustIdx < 0 || promptIdx < 0 || trustIdx > promptIdx {
+		t.Fatalf("expected TRUSTED before prompt; trust@%d prompt@%d output tail: %q",
+			trustIdx, promptIdx, out[max(0, len(out)-500):])
+	}
+}
+
+func TestTrustDialogTimeoutFallback(t *testing.T) {
+	oldQ, oldT := interactiveReadyQuiescence, interactiveReadyTimeout
+	interactiveReadyQuiescence = 100 * time.Millisecond
+	interactiveReadyTimeout = 300 * time.Millisecond
+	t.Cleanup(func() {
+		interactiveReadyQuiescence = oldQ
+		interactiveReadyTimeout = oldT
+	})
+
+	oldGrace := dialogGracePeriod
+	dialogGracePeriod = 3 * time.Second
+	t.Cleanup(func() { dialogGracePeriod = oldGrace })
+
+	oldTxReady := transcriptReadyTimeout
+	transcriptReadyTimeout = 0
+	t.Cleanup(func() { transcriptReadyTimeout = oldTxReady })
+
+	oldStuck := dialogStuckTimeout
+	dialogStuckTimeout = 1 * time.Second
+	t.Cleanup(func() { dialogStuckTimeout = oldStuck })
+
+	oldRetry := dialogRetryInterval
+	dialogRetryInterval = 100 * time.Millisecond
+	t.Cleanup(func() { dialogRetryInterval = oldRetry })
+
+	// Script shows the trust dialog but ignores \r (simulating a TUI that
+	// requires a different keystroke). The watchdog should detect the stuck
+	// condition and call OnDialogStuck.
+	script := writeScript(t, `
+printf '> 1. Yes, I \x1b[32mtrust this folder\x1b[0m\n  2. No, exit\n'
+# Ignore all input — simulate stuck dialog that doesn't respond to Enter
+while true; do
+  read -t 0.1 -r _ 2>/dev/null || true
+  sleep 0.1
+done`)
+
+	var stuckCalled sync.WaitGroup
+	stuckCalled.Add(1)
+	var stuckOutput string
+
+	m := newTestManager("/bin/bash", script)
+	_, err := m.EnsureInteractive("stuck1", InteractiveOpts{
+		CWD: t.TempDir(),
+		OnDialogStuck: func(ptyOutput string) {
+			stuckOutput = ptyOutput
+			stuckCalled.Done()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.ShutdownInteractive("stuck1", time.Second)
+
+	// Wait for the watchdog to fire (dialogStuckTimeout=1s + retries)
+	done := make(chan struct{})
+	go func() {
+		stuckCalled.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		// OnDialogStuck was called
+	case <-time.After(10 * time.Second):
+		t.Fatal("OnDialogStuck was never called; watchdog did not fire")
+	}
+
+	if stuckOutput == "" {
+		t.Fatal("OnDialogStuck was called with empty PTY output")
+	}
+	if !strings.Contains(stuckOutput, "trust this folder") {
+		t.Fatalf("stuck output should contain trust dialog text; got: %q", stuckOutput)
+	}
+}
+
 func TestInteractiveStdinWarning(t *testing.T) {
 	// Commands that require interactive stdin input and should be flagged.
 	interactive := []string{
