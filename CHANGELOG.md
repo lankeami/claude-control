@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- [bcbcd22](https://github.com/lankeami/claude-control/commit/bcbcd22e5469e658181de50079eeb53a071f0941) Add update-claude-models skill and refresh model lineup to current generation
+  New project skill (.claude/skills/update-claude-models) fetches the live model list and pricing from platform.claude.com docs and applies them to every hardcoded location (pricing.go, both web UI dropdowns, cost tests).
 - [8cd97aa](https://github.com/lankeami/claude-control/commit/8cd97aae7f89b941307be01e598400a23be1120c) feat: render narration messages as dimmed chat entries in web UI (#377)
   Narration events ({"type":"narration","source":"thinking"|"tool_intent"}) arrived on the managed-session SSE stream and existed as persisted message rows, but the UI rendered them nowhere: app.js only displayed text blocks, and fetchManagedMessages filtered narration rows out of history loads.
 - [72186ce](https://github.com/lankeami/claude-control/commit/72186ce1c26b546f0fcb29edb3c0af9f056a6749) feat: add narration volume toggle (CLAUDE_CONTROLLER_NARRATION, default on)

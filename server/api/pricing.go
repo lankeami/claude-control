@@ -3,24 +3,26 @@ package api
 import "unicode/utf8"
 
 const (
-	ModelHaiku  = "claude-haiku-4-5-20251001"
-	ModelSonnet = "claude-sonnet-4-6"
-	ModelOpus   = "claude-opus-4-6"
-	ModelFable  = "claude-fable-5[1m]"
+	ModelHaiku  = "claude-haiku-5-5"
+	ModelSonnet = "claude-sonnet-5-5"
+	ModelOpus   = "claude-opus-5-5"
+	ModelFable  = "claude-fable-5-2"
 
 	// EscalateAfterChars is the message length threshold (in Unicode code points)
-	// above which selectModel auto-escalates to Sonnet 4.6.
+	// above which selectModel auto-escalates to Sonnet.
 	EscalateAfterChars = 500
 )
 
 // modelPrices maps model IDs to USD cost per 1M tokens.
-// Source: Anthropic June 2026 billing documentation.
-// Update when Anthropic changes rates.
+// Source: platform.claude.com pricing docs, fetched 2026-12-12.
+// Haiku uses the base (<=100K-token prompt) rate; prompts over 100K
+// bill at 5x, so calcCost slightly underestimates very long Haiku turns.
+// Update via the update-claude-models skill when Anthropic changes rates.
 var modelPrices = map[string]struct{ InputPer1M, OutputPer1M float64 }{
-	ModelHaiku:  {0.80, 4.00},
-	ModelSonnet: {3.00, 15.00},
-	ModelOpus:   {15.00, 75.00},
-	ModelFable:  {1.00, 5.00},
+	ModelHaiku:  {0.10, 0.50},
+	ModelSonnet: {2.00, 10.00},
+	ModelOpus:   {4.00, 20.00},
+	ModelFable:  {8.00, 40.00},
 }
 
 // selectModel picks the model for a managed session turn.
