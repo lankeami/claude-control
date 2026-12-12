@@ -1157,6 +1157,13 @@ document.addEventListener('alpine:init', () => {
       this.renderedContentCache = {};
 
       const sess = this.sessions.find(s => s.id === this.selectedSessionId);
+      // Seed the status-line model from the stored session record so the chip
+      // renders immediately, instead of waiting for the first SSE system/init
+      // or model_selected event (#382). Live SSE events remain authoritative
+      // and override this seed.
+      if (sess && sess.model) {
+        this.sessionModel = sess.model;
+      }
       if (sess && sess.mode === 'managed') {
         await this.fetchManagedMessages(this.selectedSessionId);
         if (sess.activity_state === 'working') {
