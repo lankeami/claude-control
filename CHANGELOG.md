@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- [8cd97aa](https://github.com/lankeami/claude-control/commit/8cd97aae7f89b941307be01e598400a23be1120c) feat: render narration messages as dimmed chat entries in web UI (#377)
+  Narration events ({"type":"narration","source":"thinking"|"tool_intent"}) arrived on the managed-session SSE stream and existed as persisted message rows, but the UI rendered them nowhere: app.js only displayed text blocks, and fetchManagedMessages filtered narration rows out of history loads.
 - [17991db](https://github.com/lankeami/claude-control/commit/17991db95ca29c781907249c10790fa8c293e543) fix: harden trust dialog detection and add stuck-dialog watchdog (#355)
   Three changes to prevent managed sessions from hanging on unresolved TUI dialogs:
 
