@@ -32,6 +32,7 @@
   <script type="module" src="/session-conflict.js"></script>
   <script type="module" src="/agent-tracker.js"></script>
   <script type="module" src="/question-dedup.js"></script>
+  <script type="module" src="/narration-render.js"></script>
   <script type="module" src="/workflow-run-card.js"></script>
   <script type="module" src="/transcript-viewer.js"></script>
   <script type="module" src="/pipeline-run-view.js"></script>
@@ -724,6 +725,13 @@
                       </span>
                     </div>
                   </template>
+                  <template x-if="msg.role === 'narration'">
+                    <div class="narration-msg" :class="'narration-' + (msg.source || 'thinking')"
+                         :title="msg.source === 'tool_intent' ? 'Tool intent' : 'Thinking'">
+                      <span class="narration-icon" x-text="msg.source === 'tool_intent' ? '→' : '…'"></span>
+                      <span class="narration-text" x-text="msg.content"></span>
+                    </div>
+                  </template>
                   <template x-if="msg.role === 'shell'">
                     <div class="shell-command-block">
                       <div class="shell-header">
@@ -846,7 +854,7 @@
                       </div>
                     </div>
                   </template>
-                  <template x-if="!msg.isAutoContinue && msg.role !== 'activity' && msg.role !== 'shell' && msg.role !== 'shell_output' && msg.role !== 'question' && msg.role !== 'question_error' && msg.role !== 'question_stuck'">
+                  <template x-if="!msg.isAutoContinue && msg.role !== 'activity' && msg.role !== 'narration' && msg.role !== 'shell' && msg.role !== 'shell_output' && msg.role !== 'question' && msg.role !== 'question_error' && msg.role !== 'question_stuck'">
                     <div class="chat-bubble"
                          :class="bubbleClass(msg, idx)"
                          x-html="bubbleHTML(msg)">
