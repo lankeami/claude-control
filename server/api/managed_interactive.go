@@ -590,8 +590,18 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 		s.emitWorkflowRun(sessionID, line)
 	}
 
+	onDialogStuck := func(ptyOutput string) {
+		msg := "Session startup blocked by an unresolved TUI dialog. The session may need to be restarted. PTY output:\n" + ptyOutput
+		sysMsg := fmt.Sprintf(`{"type":"system","error":true,"message":%q}`, msg)
+		broadcaster.Send(sysMsg)
+		_, _ = s.store.CreateMessage(sessionID, "system", msg, 0)
+		_ = s.store.UpdateActivityState(sessionID, "idle")
+	}
+
 	spawned := !s.manager.IsInteractiveRunning(sessionID)
-	proc, err := s.manager.EnsureInteractive(sessionID, interactiveOpts(sess, settingsPath, s.trustedSkillsPrompt(), onTranscriptLine, onWorkflowEvent))
+	opts := interactiveOpts(sess, settingsPath, s.trustedSkillsPrompt(), onTranscriptLine, onWorkflowEvent)
+	opts.OnDialogStuck = onDialogStuck
+	proc, err := s.manager.EnsureInteractive(sessionID, opts)
 	if err != nil {
 		errMsg := fmt.Sprintf(`{"type":"system","error":true,"message":"Failed to start interactive session: %s"}`, err.Error())
 		broadcaster.Send(errMsg)

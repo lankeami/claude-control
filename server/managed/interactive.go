@@ -143,6 +143,10 @@ type InteractiveOpts struct {
 	// OnWorkflowEvent is called with a marshaled WorkflowRunSnapshot whenever
 	// a Workflow tool run under this session changes state.
 	OnWorkflowEvent func(line string)
+	// OnDialogStuck is called when the watchdog detects a blocking TUI dialog
+	// that could not be auto-accepted. The argument is the sanitized PTY ring
+	// buffer content for diagnostics. If nil, the stuck condition is only logged.
+	OnDialogStuck func(ptyOutput string)
 }
 
 // InteractiveProc is a persistent interactive Claude Code process driven via PTY.
@@ -167,8 +171,10 @@ type InteractiveProc struct {
 	readyDone        bool
 	trustAnswered    bool
 	trustAnsweredAt  time.Time
+	trustSeen        bool // sticky: set when ANY PTY read contains trust dialog text (survives ring buffer eviction)
 	splashDismissed  bool
 	dialogsCleared   bool
+	dialogStuck      bool // set by the watchdog when the trust dialog can't be cleared
 
 	sendMu           sync.Mutex
 	lastSendOutTotal int64
@@ -198,6 +204,15 @@ var (
 	// transcript path; without this wait the prompt races the hook and the
 	// response is written before tailing begins, so it's never relayed.
 	transcriptReadyTimeout = 10 * time.Second
+
+	// dialogStuckTimeout is how long the watchdog waits after spawn before
+	// concluding a blocking dialog could not be auto-accepted. When it fires,
+	// the ESC+retry cycle runs; if that also fails, DialogStuck is called.
+	dialogStuckTimeout = 10 * time.Second
+
+	// dialogRetryInterval is the pause between ESC+retry attempts in the
+	// watchdog.
+	dialogRetryInterval = 500 * time.Millisecond
 )
 
 // LastOutput returns the most recent raw PTY output (up to 8KB), useful for
@@ -208,9 +223,27 @@ func (p *InteractiveProc) LastOutput() string {
 	return string(p.lastOutput)
 }
 
+// IsDialogStuck returns true if the watchdog detected a blocking TUI dialog
+// that could not be auto-accepted.
+func (p *InteractiveProc) IsDialogStuck() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.dialogStuck
+}
+
+// TrustSeen returns true if trust dialog text was detected in any PTY read.
+func (p *InteractiveProc) TrustSeen() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.trustSeen
+}
+
 func (p *InteractiveProc) appendOutput(data []byte) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if !p.trustSeen && !p.trustAnswered && containsTrustDialog(string(data)) {
+		p.trustSeen = true
+	}
 	p.lastOutput = append(p.lastOutput, data...)
 	if len(p.lastOutput) > ptyRingSize {
 		p.lastOutput = p.lastOutput[len(p.lastOutput)-ptyRingSize:]
@@ -229,16 +262,17 @@ func (p *InteractiveProc) autoHandleDialogs(sessionID string) {
 	p.mu.Lock()
 	ring := string(p.lastOutput)
 	answered := p.trustAnswered
+	seen := p.trustSeen
 	splashed := p.splashDismissed
 	p.mu.Unlock()
 
-	if !answered && containsTrustDialog(ring) {
+	if !answered && (containsTrustDialog(ring) || seen) {
 		p.mu.Lock()
 		if !p.trustAnswered {
 			p.trustAnswered = true
 			p.trustAnsweredAt = time.Now()
 			p.mu.Unlock()
-			log.Printf("session %s: trust dialog detected (drain), auto-accepting", sessionID)
+			log.Printf("session %s: trust dialog detected (drain, seen=%v), auto-accepting", sessionID, seen)
 			p.PTY.Write([]byte("\x1b[B")) // move to "Yes" (default is "No, exit")
 			time.Sleep(100 * time.Millisecond)
 			p.PTY.Write([]byte("\r"))
@@ -321,9 +355,10 @@ func (p *InteractiveProc) waitReady(sessionID string) {
 		total, last := p.outTotal, p.lastOutputAt
 		ring := string(p.lastOutput)
 		answered := p.trustAnswered
+		seen := p.trustSeen
 		p.mu.Unlock()
 
-		if !answered && containsTrustDialog(ring) {
+		if !answered && (containsTrustDialog(ring) || seen) {
 			log.Printf("session %s: trust dialog detected, auto-accepting", sessionID)
 			p.PTY.Write([]byte("\x1b[B")) // move to "Yes"
 			time.Sleep(100 * time.Millisecond)
@@ -479,6 +514,52 @@ func (m *Manager) EnsureInteractive(sessionID string, opts InteractiveOpts) (*In
 		}
 	}()
 
+	// Watchdog: if transcript tailing hasn't started within dialogStuckTimeout
+	// (indicating the CLI never completed startup — e.g. a dialog consumed the
+	// accept keystroke), try ESC+retry and report if still stuck.
+	go func() {
+		select {
+		case <-time.After(dialogStuckTimeout):
+		case <-proc.Done:
+			return
+		}
+		proc.mu.Lock()
+		seen := proc.trustSeen
+		tailing := proc.tailStarted
+		proc.mu.Unlock()
+		if tailing {
+			return
+		}
+		if seen {
+			log.Printf("session %s: watchdog: trust dialog seen but not accepted, retrying ESC+accept", sessionID)
+			for i := 0; i < 3; i++ {
+				proc.PTY.Write([]byte("\x1b"))
+				time.Sleep(dialogRetryInterval)
+				proc.PTY.Write([]byte("\x1b[B"))
+				time.Sleep(100 * time.Millisecond)
+				proc.PTY.Write([]byte("\r"))
+				time.Sleep(dialogRetryInterval)
+				proc.mu.Lock()
+				tailing = proc.tailStarted
+				proc.mu.Unlock()
+				if tailing {
+					log.Printf("session %s: watchdog: retry %d succeeded", sessionID, i+1)
+					return
+				}
+			}
+		}
+		proc.mu.Lock()
+		proc.dialogStuck = true
+		ring := compactTerminalText(string(proc.lastOutput))
+		rawRing := string(proc.lastOutput)
+		proc.mu.Unlock()
+		log.Printf("session %s: watchdog: dialog stuck (seen=%v), ring buffer (compact): %q", sessionID, seen, ring)
+		if opts.OnDialogStuck != nil {
+			sanitized := ansiSeq.ReplaceAllString(rawRing, "")
+			opts.OnDialogStuck(sanitized)
+		}
+	}()
+
 	go func() {
 		cmd.Wait()
 		if cmd.ProcessState != nil {
@@ -573,9 +654,21 @@ func (p *InteractiveProc) awaitDialogsCleared(sessionID string) {
 		last := p.lastOutputAt
 		p.mu.Unlock()
 
+		p.mu.Lock()
+		seen := p.trustSeen
+		stuck := p.dialogStuck
+		p.mu.Unlock()
+
+		// If the watchdog has flagged the dialog as stuck, stop waiting —
+		// proceed best-effort so SendPrompt can at least try.
+		if stuck {
+			log.Printf("session %s: dialog stuck, proceeding best-effort", sessionID)
+			break
+		}
+
 		// Trust dialog is visible but not yet auto-accepted — wait for
 		// the drain goroutine's autoHandleDialogs to send Enter.
-		if !answered && containsTrustDialog(ring) {
+		if !answered && (containsTrustDialog(ring) || seen) {
 			log.Printf("session %s: trust dialog visible, waiting for auto-accept before prompt", sessionID)
 			for time.Now().Before(grace) {
 				p.mu.Lock()
