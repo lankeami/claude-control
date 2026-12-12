@@ -2618,6 +2618,34 @@ body {
     display: contents;
 }
 
+/* Narration — dimmed secondary entries for Claude's thinking summaries
+   and per-tool intent lines (managed sessions) */
+.narration-msg {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    align-self: flex-start;
+    max-width: 85%;
+    margin: 2px 0;
+    padding: 2px 10px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-muted);
+    opacity: 0.85;
+}
+.narration-msg .narration-icon {
+    flex: none;
+    font-size: 11px;
+    opacity: 0.7;
+}
+.narration-msg .narration-text {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.narration-msg.narration-thinking .narration-text {
+    font-style: italic;
+}
+
 /* Activity Status Pills */
 .activity-pills {
     display: flex;
