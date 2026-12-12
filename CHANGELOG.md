@@ -2,6 +2,10 @@
 
 ## 2026-12-12
 
+- [8cd97aa](https://github.com/lankeami/claude-control/commit/8cd97aae7f89b941307be01e598400a23be1120c) feat: render narration messages as dimmed chat entries in web UI (#377)
+  Narration events ({"type":"narration","source":"thinking"|"tool_intent"}) arrived on the managed-session SSE stream and existed as persisted message rows, but the UI rendered them nowhere: app.js only displayed text blocks, and fetchManagedMessages filtered narration rows out of history loads.
+- [72186ce](https://github.com/lankeami/claude-control/commit/72186ce1c26b546f0fcb29edb3c0af9f056a6749) feat: add narration volume toggle (CLAUDE_CONTROLLER_NARRATION, default on)
+  Server-level env guard for narration emission in managed sessions (issue #377, step 6). NarrationEnabled() defaults to on; recognized off values (0/false/off/disabled/no) suppress emission. EmitNarration is the single guard point the transcript narration pipeline routes events through, with tests asserting the toggle suppresses emission.
 - [4db126a](https://github.com/lankeami/claude-control/commit/4db126a4be8b9aea3bf47bab2139188987132ae0) fix: harden trust dialog detection and add stuck-dialog watchdog (#376)
   * fix: harden trust dialog detection and add stuck-dialog watchdog (#355)
 - [17991db](https://github.com/lankeami/claude-control/commit/17991db95ca29c781907249c10790fa8c293e543) fix: harden trust dialog detection and add stuck-dialog watchdog (#355)

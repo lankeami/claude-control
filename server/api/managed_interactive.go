@@ -504,6 +504,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			for _, toolName := range extractToolNames(line) {
 				_, _ = s.store.CreateMessage(sessionID, "activity", toolName, 0)
 			}
+			s.emitNarration(sessionID, line, broadcaster)
 			// Fallback question detection: the CLI only flushes this entry
 			// once the question is resolved, so normally the PreToolUse hook
 			// has already registered it and this is a deduped no-op.
@@ -914,6 +915,25 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 		}
 
 		currentPrompt = "You were interrupted due to turn limits. Continue where you left off."
+	}
+}
+
+// emitNarration broadcasts and persists narration events extracted from an
+// assistant transcript line. Each event goes out on the session SSE stream as
+// a {"type":"narration","source":"thinking"|"tool_intent",...} message and
+// into the messages table with the distinct "narration" role so /messages
+// history includes it. Everything routes through managed.EmitNarration, the
+// single guard point for the CLAUDE_CONTROLLER_NARRATION volume toggle.
+func (s *Server) emitNarration(sessionID, line string, broadcaster *managed.Broadcaster) {
+	for _, ev := range managed.ExtractNarration(line) {
+		data, err := json.Marshal(ev.Payload())
+		if err != nil {
+			continue
+		}
+		managed.EmitNarration(func(payload string) {
+			broadcaster.Send(payload)
+			_, _ = s.store.CreateMessage(sessionID, "narration", payload, 0)
+		}, string(data))
 	}
 }
 

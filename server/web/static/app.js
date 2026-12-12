@@ -2450,6 +2450,18 @@ document.addEventListener('alpine:init', () => {
             return;
           }
 
+          // Narration: Claude's thinking summaries and per-tool intent lines,
+          // rendered as dimmed secondary chat entries (narration-render.js)
+          if (data.type === 'narration') {
+            const narr = (typeof window._ccNarrationFromSSE === 'function')
+              ? window._ccNarrationFromSSE(data) : null;
+            if (narr) {
+              this.chatMessages.push(narr);
+              this.$nextTick(() => this.scrollToBottom());
+            }
+            return;
+          }
+
           // Activity pill: tool_use blocks in assistant messages
           if (data.type === 'assistant' && data.message && Array.isArray(data.message.content)) {
             for (const block of data.message.content) {
@@ -2871,8 +2883,11 @@ document.addEventListener('alpine:init', () => {
         if (!res.ok) return;
         const msgs = await res.json();
         this.chatMessages = (msgs || [])
-          .filter(m => m.role === 'user' || m.role === 'assistant' || m.role === 'activity' || m.role === 'shell' || m.role === 'shell_output' || (m.role === 'system' && m.content && (m.content.includes('"error"') || m.content.startsWith('Auto-continu'))))
+          .filter(m => m.role === 'user' || m.role === 'assistant' || m.role === 'narration' || m.msg_type === 'narration' || m.role === 'activity' || m.role === 'shell' || m.role === 'shell_output' || (m.role === 'system' && m.content && (m.content.includes('"error"') || m.content.startsWith('Auto-continu'))))
           .map(m => {
+            const narr = (typeof window._ccNarrationFromHistory === 'function')
+              ? window._ccNarrationFromHistory(m) : null;
+            if (narr) return narr;
             if (m.role === 'activity') {
               return {
                 role: 'activity',
