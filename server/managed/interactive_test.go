@@ -73,6 +73,20 @@ func fastConfirm(t *testing.T) {
 	})
 }
 
+// shortTrustTiming shrinks the human-speed trust accept delays so tests run
+// fast. Two attempts: the first at settle, the second 4x slower (for guard
+// simulations that reject the first attempt).
+func shortTrustTiming(t *testing.T, settle time.Duration) {
+	t.Helper()
+	oldSettle, oldWait, oldPoll := trustAttemptSettle, trustVerifyWait, trustVerifyPoll
+	trustAttemptSettle = []time.Duration{settle, settle * 4}
+	trustVerifyWait = 300 * time.Millisecond
+	trustVerifyPoll = 10 * time.Millisecond
+	t.Cleanup(func() {
+		trustAttemptSettle, trustVerifyWait, trustVerifyPoll = oldSettle, oldWait, oldPoll
+	})
+}
+
 func writeScript(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "fake-claude.sh")
@@ -115,6 +129,7 @@ exec cat`)
 }
 
 func TestSendPromptAutoAcceptsTrustDialog(t *testing.T) {
+	shortTrustTiming(t, 50*time.Millisecond)
 	oldQ, oldT := interactiveReadyQuiescence, interactiveReadyTimeout
 	interactiveReadyQuiescence = 150 * time.Millisecond
 	interactiveReadyTimeout = 5 * time.Second
@@ -625,6 +640,7 @@ func TestSetTranscriptRotationRediscoversWorkflowsDir(t *testing.T) {
 // declares quiescence and sets readyDone=true before the dialog ever appears.
 // The drain goroutine must detect and auto-accept the dialog independently.
 func TestTrustDialogAutoAcceptedAfterQuiescence(t *testing.T) {
+	shortTrustTiming(t, 50*time.Millisecond)
 	oldQ, oldT := interactiveReadyQuiescence, interactiveReadyTimeout
 	interactiveReadyQuiescence = 100 * time.Millisecond
 	interactiveReadyTimeout = 300 * time.Millisecond
@@ -660,6 +676,7 @@ exec cat`)
 // TestSendPromptSucceedsAfterDelayedTrustDialog verifies that a prompt sent
 // after a delayed trust dialog is accepted gets through to the CLI normally.
 func TestSendPromptSucceedsAfterDelayedTrustDialog(t *testing.T) {
+	shortTrustTiming(t, 50*time.Millisecond)
 	oldQ, oldT := interactiveReadyQuiescence, interactiveReadyTimeout
 	interactiveReadyQuiescence = 100 * time.Millisecond
 	interactiveReadyTimeout = 300 * time.Millisecond
@@ -704,6 +721,7 @@ exec cat`)
 // before the SessionStart hook fires, which would cause the response to be
 // written to the transcript before tailing begins — missing it entirely.
 func TestAwaitDialogsClearedWaitsForTranscript(t *testing.T) {
+	shortTrustTiming(t, 50*time.Millisecond)
 	oldQ, oldT := interactiveReadyQuiescence, interactiveReadyTimeout
 	interactiveReadyQuiescence = 50 * time.Millisecond
 	interactiveReadyTimeout = 200 * time.Millisecond
@@ -776,6 +794,7 @@ exec cat`)
 // reproduces the new-project-directory bug where the prompt data gets
 // consumed by the trust dialog, wedging the session.
 func TestSendPromptDuringDelayedTrustDialog(t *testing.T) {
+	shortTrustTiming(t, 50*time.Millisecond)
 	oldQ, oldT := interactiveReadyQuiescence, interactiveReadyTimeout
 	interactiveReadyQuiescence = 100 * time.Millisecond
 	interactiveReadyTimeout = 300 * time.Millisecond
@@ -832,6 +851,7 @@ exec cat`)
 }
 
 func TestTrustDialogRingBufferOverflow(t *testing.T) {
+	shortTrustTiming(t, 50*time.Millisecond)
 	oldQ, oldT := interactiveReadyQuiescence, interactiveReadyTimeout
 	interactiveReadyQuiescence = 150 * time.Millisecond
 	interactiveReadyTimeout = 5 * time.Second
@@ -910,9 +930,14 @@ func TestTrustDialogTimeoutFallback(t *testing.T) {
 	dialogStuckTimeout = 1 * time.Second
 	t.Cleanup(func() { dialogStuckTimeout = oldStuck })
 
-	oldRetry := dialogRetryInterval
-	dialogRetryInterval = 100 * time.Millisecond
-	t.Cleanup(func() { dialogRetryInterval = oldRetry })
+	shortTrustTiming(t, 100*time.Millisecond)
+	oldStuckGrace, oldTailGrace := dialogStuckGrace, dialogTailGrace
+	dialogStuckGrace = 3 * time.Second
+	dialogTailGrace = 200 * time.Millisecond
+	t.Cleanup(func() {
+		dialogStuckGrace = oldStuckGrace
+		dialogTailGrace = oldTailGrace
+	})
 
 	// Script shows the trust dialog but ignores \r (simulating a TUI that
 	// requires a different keystroke). The watchdog should detect the stuck
@@ -1023,5 +1048,133 @@ func TestInteractiveStdinWarning(t *testing.T) {
 		if IsInteractiveCommand(cmd) {
 			t.Errorf("expected IsInteractiveCommand(%q) = false", cmd)
 		}
+	}
+}
+
+// TestTrustDialogAntiInjectionGuard simulates Claude Code 2.1+'s trust dialog
+// keystroke guard: Enter arriving too soon after the dialog renders is
+// rejected and the dialog re-renders with the selection reset to "No, exit".
+// The slow accept must detect the re-render and retry with slower timing.
+func TestTrustDialogAntiInjectionGuard(t *testing.T) {
+	oldQ, oldT := interactiveReadyQuiescence, interactiveReadyTimeout
+	interactiveReadyQuiescence = 150 * time.Millisecond
+	interactiveReadyTimeout = 10 * time.Second
+	t.Cleanup(func() {
+		interactiveReadyQuiescence = oldQ
+		interactiveReadyTimeout = oldT
+	})
+	oldTxReady := transcriptReadyTimeout
+	transcriptReadyTimeout = 0
+	t.Cleanup(func() { transcriptReadyTimeout = oldTxReady })
+	oldGrace := dialogGracePeriod
+	dialogGracePeriod = 8 * time.Second
+	t.Cleanup(func() { dialogGracePeriod = oldGrace })
+
+	// Attempt 1: enter ~150ms after render -> rejected by the 400ms guard.
+	// Attempt 2: enter ~600ms after the re-render -> accepted.
+	shortTrustTiming(t, 100*time.Millisecond)
+
+	py := filepath.Join(t.TempDir(), "guarded-claude.py")
+	if err := os.WriteFile(py, []byte(`
+import sys, time
+
+GUARD = 0.4
+
+def render():
+    sys.stdout.write("\x1b[2G\xe2\x9d\xaf\x1b[4GNo,\x1b[8Gexit\r\n\x1b[4GYes,\x1b[9GI\x1b[11Gtrust\x1b[17Gthis\x1b[22Gfolder\r\n")
+    sys.stdout.flush()
+    return time.time()
+
+rendered = render()
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(0)
+    if time.time() - rendered < GUARD:
+        # too fast: reject and re-render with selection reset
+        rendered = render()
+        continue
+    break
+
+sys.stdout.write("TRUSTED\r\n")
+sys.stdout.flush()
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(0)
+    sys.stdout.write(line)
+    sys.stdout.flush()
+`), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	m := newTestManager("/usr/bin/python3", "-u", py)
+	proc, err := m.EnsureInteractive("guard1", InteractiveOpts{CWD: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.ShutdownInteractive("guard1", time.Second)
+
+	// The drain goroutine's auto-accept must get past the guard on its own:
+	// attempt 1 is rejected, attempt 2 (slower) is accepted.
+	waitFor(t, 10*time.Second, func() bool {
+		return strings.Contains(proc.LastOutput(), "TRUSTED")
+	})
+
+	if err := m.SendPrompt("guard1", "hello past guard"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return strings.Contains(proc.LastOutput(), "hello past guard")
+	})
+
+	// The guard must have rejected at least one attempt: the dialog rendered
+	// more than once.
+	out := compactTerminalText(proc.LastOutput())
+	if strings.Count(out, "trustthisfolder") < 2 {
+		t.Fatalf("expected the guard to force a re-render (>=2 dialog renders); output: %q", out)
+	}
+	if proc.IsDialogStuck() {
+		t.Fatal("dialog reported stuck despite successful slow accept")
+	}
+}
+
+// TestPreTrustDirectoryUsesClaudeEnvConfigDir verifies the pre-trust write
+// lands in the config dir the spawned CLI will actually read: CLAUDE_ENV's
+// CLAUDE_CONFIG_DIR takes precedence over the server's own environment.
+func TestPreTrustDirectoryUsesClaudeEnvConfigDir(t *testing.T) {
+	envDir := t.TempDir()
+	claudeEnvDir := t.TempDir()
+	project := t.TempDir()
+
+	t.Setenv("CLAUDE_CONFIG_DIR", envDir)
+	preTrustDirectory(project, []string{"CLAUDE_CONFIG_DIR=" + claudeEnvDir})
+
+	data, err := os.ReadFile(filepath.Join(claudeEnvDir, ".claude.json"))
+	if err != nil {
+		t.Fatalf("expected .claude.json in CLAUDE_ENV config dir: %v", err)
+	}
+	resolved := project
+	if r, err := filepath.EvalSymlinks(project); err == nil {
+		resolved = r
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	projects, _ := cfg["projects"].(map[string]any)
+	proj, _ := projects[resolved].(map[string]any)
+	if proj == nil || proj["hasTrustDialogAccepted"] != true {
+		t.Fatalf("trust flag not written for %s: %v", resolved, cfg)
+	}
+
+	if _, err := os.Stat(filepath.Join(envDir, ".claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("pre-trust leaked into the server's own CLAUDE_CONFIG_DIR (%s)", envDir)
+	}
+
+	// Without a CLAUDE_ENV override, the server env is used.
+	preTrustDirectory(project, nil)
+	if _, err := os.Stat(filepath.Join(envDir, ".claude.json")); err != nil {
+		t.Fatalf("expected fallback write to env config dir: %v", err)
 	}
 }
