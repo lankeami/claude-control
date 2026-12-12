@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-12
+
+- [17991db](https://github.com/lankeami/claude-control/commit/17991db95ca29c781907249c10790fa8c293e543) fix: harden trust dialog detection and add stuck-dialog watchdog (#355)
+  Three changes to prevent managed sessions from hanging on unresolved TUI dialogs:
+
 ## 2026-12-09
 
 - [f8f6a22](https://github.com/lankeami/claude-control/commit/f8f6a22c17732dad3ea62c48c99e01ea5d5d3131) test: expand mobile Files filter verification for issue #371
