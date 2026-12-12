@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- [4db126a](https://github.com/lankeami/claude-control/commit/4db126a4be8b9aea3bf47bab2139188987132ae0) fix: harden trust dialog detection and add stuck-dialog watchdog (#376)
+  * fix: harden trust dialog detection and add stuck-dialog watchdog (#355)
 - [17991db](https://github.com/lankeami/claude-control/commit/17991db95ca29c781907249c10790fa8c293e543) fix: harden trust dialog detection and add stuck-dialog watchdog (#355)
   Three changes to prevent managed sessions from hanging on unresolved TUI dialogs:
 
