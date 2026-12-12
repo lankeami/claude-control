@@ -38,18 +38,18 @@ func TestSelectModel_DefaultIsHaiku(t *testing.T) {
 }
 
 func TestCalcCost_Haiku(t *testing.T) {
-	// 1M input tokens at $0.80 + 1M output at $4.00 = $4.80
+	// 1M input tokens at $0.10 + 1M output at $0.50 = $0.60
 	got := calcCost(ModelHaiku, 1_000_000, 1_000_000)
-	want := 4.80
+	want := 0.60
 	if math.Abs(got-want) > 1e-10 {
 		t.Errorf("calcCost Haiku 1M/1M = %.4f, want %.4f", got, want)
 	}
 }
 
 func TestCalcCost_Sonnet(t *testing.T) {
-	// 100k input at $3.00/M + 10k output at $15.00/M
+	// 100k input at $2.00/M + 10k output at $10.00/M
 	got := calcCost(ModelSonnet, 100_000, 10_000)
-	want := 0.30 + 0.15
+	want := 0.20 + 0.10
 	if math.Abs(got-want) > 1e-10 {
 		t.Errorf("calcCost Sonnet 100k/10k = %.4f, want %.4f", got, want)
 	}
