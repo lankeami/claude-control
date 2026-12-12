@@ -168,13 +168,15 @@ type InteractiveProc struct {
 	lastOutput    []byte
 	outTotal      int64
 	lastOutputAt  time.Time
-	readyDone        bool
-	trustAnswered    bool
-	trustAnsweredAt  time.Time
-	trustSeen        bool // sticky: set when ANY PTY read contains trust dialog text (survives ring buffer eviction)
-	splashDismissed  bool
-	dialogsCleared   bool
-	dialogStuck      bool // set by the watchdog when the trust dialog can't be cleared
+	readyDone         bool
+	trustAnswered     bool
+	trustAnsweredAt   time.Time
+	trustSeen         bool      // sticky: set when ANY PTY read contains trust dialog text (survives ring buffer eviction)
+	lastTrustRenderAt time.Time // when trust dialog text last appeared in a PTY read (a render after Enter = keystrokes rejected)
+	trustAcceptDone   bool      // the slow accept goroutine has finished (successfully or not)
+	splashDismissed   bool
+	dialogsCleared    bool
+	dialogStuck       bool // set by the watchdog when the trust dialog can't be cleared
 
 	sendMu           sync.Mutex
 	lastSendOutTotal int64
@@ -206,13 +208,31 @@ var (
 	transcriptReadyTimeout = 10 * time.Second
 
 	// dialogStuckTimeout is how long the watchdog waits after spawn before
-	// concluding a blocking dialog could not be auto-accepted. When it fires,
-	// the ESC+retry cycle runs; if that also fails, DialogStuck is called.
+	// checking whether the CLI completed startup (transcript tailing running).
 	dialogStuckTimeout = 10 * time.Second
 
-	// dialogRetryInterval is the pause between ESC+retry attempts in the
-	// watchdog.
-	dialogRetryInterval = 500 * time.Millisecond
+	// dialogStuckGrace is how much longer the watchdog allows the slow trust
+	// accept attempts to keep retrying before declaring the dialog stuck.
+	dialogStuckGrace = 60 * time.Second
+
+	// dialogTailGrace is the final wait for transcript tailing to begin after
+	// the accept attempts finish, before the watchdog declares the dialog stuck.
+	dialogTailGrace = 5 * time.Second
+
+	// trustAttemptSettle is the pause before each trust-accept attempt's
+	// keystrokes. Claude Code 2.1+ guards the trust dialog against synthetic
+	// input: keystrokes arriving too soon after the dialog renders are
+	// discarded and the selection resets to "No, exit" (verified against CLI
+	// 2.1.326). The first attempt uses timing proven to pass that guard;
+	// later attempts escalate in case the machine is slow. The gap between
+	// down-arrow and Enter is half the settle time.
+	trustAttemptSettle = []time.Duration{3 * time.Second, 5 * time.Second, 8 * time.Second}
+
+	// trustVerifyWait is how long after sending Enter to watch for a dialog
+	// re-render (= the CLI rejected the keystrokes) before treating the
+	// attempt as accepted.
+	trustVerifyWait = 2500 * time.Millisecond
+	trustVerifyPoll = 50 * time.Millisecond
 )
 
 // LastOutput returns the most recent raw PTY output (up to 8KB), useful for
@@ -241,8 +261,9 @@ func (p *InteractiveProc) TrustSeen() bool {
 func (p *InteractiveProc) appendOutput(data []byte) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.trustSeen && !p.trustAnswered && containsTrustDialog(string(data)) {
+	if containsTrustDialog(string(data)) {
 		p.trustSeen = true
+		p.lastTrustRenderAt = time.Now()
 	}
 	p.lastOutput = append(p.lastOutput, data...)
 	if len(p.lastOutput) > ptyRingSize {
@@ -267,18 +288,7 @@ func (p *InteractiveProc) autoHandleDialogs(sessionID string) {
 	p.mu.Unlock()
 
 	if !answered && (containsTrustDialog(ring) || seen) {
-		p.mu.Lock()
-		if !p.trustAnswered {
-			p.trustAnswered = true
-			p.trustAnsweredAt = time.Now()
-			p.mu.Unlock()
-			log.Printf("session %s: trust dialog detected (drain, seen=%v), auto-accepting", sessionID, seen)
-			p.PTY.Write([]byte("\x1b[B")) // move to "Yes" (default is "No, exit")
-			time.Sleep(100 * time.Millisecond)
-			p.PTY.Write([]byte("\r"))
-		} else {
-			p.mu.Unlock()
-		}
+		p.acceptTrustDialog(sessionID)
 		return
 	}
 
@@ -330,6 +340,72 @@ func containsWelcomeSplash(out string) bool {
 	return strings.Contains(c, "Welcomeback") || strings.Contains(c, "What'snew")
 }
 
+// acceptTrustDialog selects "Yes, I trust this folder" on the trust dialog.
+// Claude Code 2.1+ rejects keystrokes arriving too quickly after the dialog
+// renders (anti-injection guard): the selection silently resets to "No, exit"
+// and the dialog stays up forever. Each attempt therefore settles, sends
+// down-arrow + Enter at human-ish speed, then watches for a dialog re-render
+// (= the keystrokes were rejected) before retrying slower. Runs in its own
+// goroutine so the PTY drain loop is never blocked; the first caller wins.
+func (p *InteractiveProc) acceptTrustDialog(sessionID string) {
+	p.mu.Lock()
+	if p.trustAnswered {
+		p.mu.Unlock()
+		return
+	}
+	p.trustAnswered = true
+	p.trustAnsweredAt = time.Now()
+	p.mu.Unlock()
+	log.Printf("session %s: trust dialog detected, auto-accepting (anti-injection-guard timing)", sessionID)
+
+	go func() {
+		defer func() {
+			p.mu.Lock()
+			p.trustAcceptDone = true
+			p.mu.Unlock()
+		}()
+		for i, settle := range trustAttemptSettle {
+			select {
+			case <-p.Done:
+				return
+			default:
+			}
+			time.Sleep(settle)
+			p.PTY.Write([]byte("\x1b[B")) // move selection from "No, exit" to "Yes, I trust this folder"
+			time.Sleep(settle / 2)
+			enterAt := time.Now()
+			p.PTY.Write([]byte("\r"))
+			p.mu.Lock()
+			p.trustAnsweredAt = enterAt
+			p.mu.Unlock()
+
+			rejected := false
+			deadline := time.Now().Add(trustVerifyWait)
+			for time.Now().Before(deadline) {
+				p.mu.Lock()
+				tailing := p.tailStarted
+				rerender := p.lastTrustRenderAt.After(enterAt)
+				p.mu.Unlock()
+				if tailing {
+					log.Printf("session %s: trust dialog accepted (attempt %d)", sessionID, i+1)
+					return
+				}
+				if rerender {
+					rejected = true
+					break
+				}
+				time.Sleep(trustVerifyPoll)
+			}
+			if !rejected {
+				log.Printf("session %s: trust dialog accept sent, no re-render (attempt %d)", sessionID, i+1)
+				return
+			}
+			log.Printf("session %s: trust dialog rejected the accept keystrokes (attempt %d/%d), retrying slower", sessionID, i+1, len(trustAttemptSettle))
+		}
+		log.Printf("session %s: trust dialog still up after %d accept attempts", sessionID, len(trustAttemptSettle))
+	}()
+}
+
 // waitReady blocks until the TUI looks ready for input: the process has
 // produced output and then gone quiet. Auto-accepts the folder trust dialog
 // and dismisses the post-update "Welcome back" splash screen. Gives up at
@@ -359,14 +435,7 @@ func (p *InteractiveProc) waitReady(sessionID string) {
 		p.mu.Unlock()
 
 		if !answered && (containsTrustDialog(ring) || seen) {
-			log.Printf("session %s: trust dialog detected, auto-accepting", sessionID)
-			p.PTY.Write([]byte("\x1b[B")) // move to "Yes"
-			time.Sleep(100 * time.Millisecond)
-			p.PTY.Write([]byte("\r"))
-			p.mu.Lock()
-			p.trustAnswered = true
-			p.trustAnsweredAt = time.Now()
-			p.mu.Unlock()
+			p.acceptTrustDialog(sessionID)
 			time.Sleep(interactiveReadyPoll)
 			continue
 		}
@@ -404,13 +473,27 @@ func (p *InteractiveProc) waitReady(sessionID string) {
 // preTrustDirectory writes hasTrustDialogAccepted for the given directory
 // so the trust dialog never appears. Uses EvalSymlinks because the CLI
 // resolves symlinks before looking up the project key. Best-effort.
-func preTrustDirectory(cwd string) {
+//
+// claudeEnv is the extra environment appended to spawned CLI processes
+// (cfg.ClaudeEnv, from the CLAUDE_ENV setting). It takes precedence over the
+// server's own environment because exec appends it after os.Environ(), so a
+// CLAUDE_CONFIG_DIR in it is what the spawned CLI actually reads. Writing to
+// any other config file silently fails to pre-trust the directory.
+func preTrustDirectory(cwd string, claudeEnv []string) {
 	resolved := cwd
 	if r, err := filepath.EvalSymlinks(cwd); err == nil {
 		resolved = r
 	}
 
-	configDir := os.Getenv("CLAUDE_CONFIG_DIR")
+	configDir := ""
+	for _, e := range claudeEnv {
+		if v, ok := strings.CutPrefix(e, "CLAUDE_CONFIG_DIR="); ok {
+			configDir = strings.TrimSpace(v)
+		}
+	}
+	if configDir == "" {
+		configDir = os.Getenv("CLAUDE_CONFIG_DIR")
+	}
 	if configDir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -468,7 +551,7 @@ func (m *Manager) EnsureInteractive(sessionID string, opts InteractiveOpts) (*In
 	cfg := m.cfg
 	m.mu.Unlock()
 
-	preTrustDirectory(opts.CWD)
+	preTrustDirectory(opts.CWD, cfg.ClaudeEnv)
 
 	args := append(append([]string{}, cfg.ClaudeArgs...), opts.Args...)
 	cmd := exec.Command(cfg.ClaudeBin, args...)
@@ -514,46 +597,65 @@ func (m *Manager) EnsureInteractive(sessionID string, opts InteractiveOpts) (*In
 		}
 	}()
 
-	// Watchdog: if transcript tailing hasn't started within dialogStuckTimeout
-	// (indicating the CLI never completed startup — e.g. a dialog consumed the
-	// accept keystroke), try ESC+retry and report if still stuck.
+	// Watchdog: if transcript tailing hasn't started within dialogStuckTimeout,
+	// the CLI never completed startup (e.g. a blocking dialog). The slow trust
+	// accept goroutine may still be retrying, so give it up to dialogStuckGrace
+	// to finish before declaring the dialog stuck and reporting it. ESC is
+	// never sent at a trust dialog — ESC means "cancel" there and exits the CLI.
 	go func() {
 		select {
 		case <-time.After(dialogStuckTimeout):
 		case <-proc.Done:
 			return
 		}
+		deadline := time.Now().Add(dialogStuckGrace)
+		for time.Now().Before(deadline) {
+			select {
+			case <-proc.Done:
+				return
+			default:
+			}
+			proc.mu.Lock()
+			tailing := proc.tailStarted
+			seen := proc.trustSeen
+			acceptDone := proc.trustAcceptDone
+			proc.mu.Unlock()
+			if tailing {
+				return
+			}
+			if !seen || acceptDone {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		// A successful accept still needs the SessionStart hook to fire before
+		// tailing starts — allow a short grace before declaring stuck.
+		tailGrace := time.Now().Add(dialogTailGrace)
+		for time.Now().Before(tailGrace) {
+			proc.mu.Lock()
+			tailing := proc.tailStarted
+			proc.mu.Unlock()
+			if tailing {
+				return
+			}
+			select {
+			case <-proc.Done:
+				return
+			default:
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
 		proc.mu.Lock()
-		seen := proc.trustSeen
-		tailing := proc.tailStarted
-		proc.mu.Unlock()
-		if tailing {
+		if proc.tailStarted {
+			proc.mu.Unlock()
 			return
 		}
-		if seen {
-			log.Printf("session %s: watchdog: trust dialog seen but not accepted, retrying ESC+accept", sessionID)
-			for i := 0; i < 3; i++ {
-				proc.PTY.Write([]byte("\x1b"))
-				time.Sleep(dialogRetryInterval)
-				proc.PTY.Write([]byte("\x1b[B"))
-				time.Sleep(100 * time.Millisecond)
-				proc.PTY.Write([]byte("\r"))
-				time.Sleep(dialogRetryInterval)
-				proc.mu.Lock()
-				tailing = proc.tailStarted
-				proc.mu.Unlock()
-				if tailing {
-					log.Printf("session %s: watchdog: retry %d succeeded", sessionID, i+1)
-					return
-				}
-			}
-		}
-		proc.mu.Lock()
 		proc.dialogStuck = true
+		seen := proc.trustSeen
 		ring := compactTerminalText(string(proc.lastOutput))
 		rawRing := string(proc.lastOutput)
 		proc.mu.Unlock()
-		log.Printf("session %s: watchdog: dialog stuck (seen=%v), ring buffer (compact): %q", sessionID, seen, ring)
+		log.Printf("session %s: watchdog: dialog stuck (trustSeen=%v), ring buffer (compact): %q", sessionID, seen, ring)
 		if opts.OnDialogStuck != nil {
 			sanitized := ansiSeq.ReplaceAllString(rawRing, "")
 			opts.OnDialogStuck(sanitized)
