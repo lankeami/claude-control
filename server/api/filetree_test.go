@@ -37,6 +37,34 @@ func initTestRepo(t *testing.T, branch string) string {
 	return dir
 }
 
+func TestListFilesRecursiveNonGitDir(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "sub"), 0755)
+	os.WriteFile(filepath.Join(dir, "readme.md"), []byte("hi"), 0644)
+	os.WriteFile(filepath.Join(dir, "sub", "data.csv"), []byte("a,b"), 0644)
+	os.WriteFile(filepath.Join(dir, ".hidden"), []byte("secret"), 0644)
+
+	files, err := listFilesRecursive(dir, dir)
+	if err != nil {
+		t.Fatalf("listFilesRecursive: %v", err)
+	}
+
+	fileSet := map[string]bool{}
+	for _, f := range files {
+		fileSet[f] = true
+	}
+
+	if !fileSet["readme.md"] {
+		t.Error("missing readme.md")
+	}
+	if !fileSet[filepath.Join("sub", "data.csv")] {
+		t.Errorf("missing sub/data.csv, got %v", files)
+	}
+	if fileSet[".hidden"] {
+		t.Error("hidden file should be excluded")
+	}
+}
+
 func TestGitSummaryOpenPR(t *testing.T) {
 	restore := setupFakeGH(t, "#!/bin/sh\necho '{\"number\":42,\"url\":\"https://github.com/owner/repo/pull/42\"}'\n")
 	defer restore()

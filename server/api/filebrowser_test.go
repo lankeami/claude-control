@@ -188,8 +188,8 @@ func TestFilebrowserDefaultsToHome(t *testing.T) {
 		t.Skip("cannot determine home dir")
 	}
 
-	// No root boundary so we can browse $HOME
-	tsURL, cleanup := setupFilebrowserServer(t, "")
+	// Set root to home so the default path is allowed
+	tsURL, cleanup := setupFilebrowserServer(t, home)
 	defer cleanup()
 
 	resp := doFilebrowserRequest(t, "GET", tsURL+"/api/filebrowser")
@@ -399,19 +399,19 @@ func TestFilebrowserSymlinkResolvedBeforeBoundaryCheck(t *testing.T) {
 	}
 }
 
-func TestFilebrowserNoRootBoundaryAllowsAnywhere(t *testing.T) {
+func TestFilebrowserNoRootBoundaryDeniesAccess(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "file.txt"), []byte("data"), 0644)
 
-	// No root boundary
+	// No root boundary — should fail closed
 	tsURL, cleanup := setupFilebrowserServer(t, "")
 	defer cleanup()
 
 	resp := doFilebrowserRequest(t, "GET", tsURL+"/api/filebrowser?path="+dir)
 	defer resp.Body.Close()
 
-	if resp.StatusCode != 200 {
-		t.Fatalf("status=%d, want 200 when no root boundary set", resp.StatusCode)
+	if resp.StatusCode != 403 {
+		t.Fatalf("status=%d, want 403 when no root boundary set (fail-closed)", resp.StatusCode)
 	}
 }
 

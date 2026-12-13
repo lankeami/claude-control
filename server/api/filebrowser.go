@@ -19,18 +19,23 @@ type fileBrowserEntry struct {
 	Modified string `json:"modified"`
 }
 
-// fileBrowserRoot returns the configured root boundary for the file browser.
-// When set, all paths must resolve within this directory. When empty, no
-// boundary is enforced and the browser can access any path on the host.
+// fileBrowserRoot returns the root boundary for the file browser.
+// Uses FILEBROWSER_ROOT if set, otherwise defaults to $HOME.
 func fileBrowserRoot() string {
-	return os.Getenv("FILEBROWSER_ROOT")
+	if r := os.Getenv("FILEBROWSER_ROOT"); r != "" {
+		return r
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		return h
+	}
+	return ""
 }
 
 // pathWithinRoot checks whether resolved is inside the root boundary.
-// If root is empty, all paths are allowed.
+// Fails closed: if root is empty, no paths are allowed.
 func pathWithinRoot(resolved, root string) bool {
 	if root == "" {
-		return true
+		return false
 	}
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
