@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -185,5 +186,109 @@ func TestLocalNowUsesCurrentSystemZone(t *testing.T) {
 	}
 	if diff := time.Since(got); diff < -time.Second || diff > time.Second {
 		t.Errorf("localNow drifted from now by %v", diff)
+	}
+}
+
+func TestEnsureManagedSessionCreatesWorktreeSessionAndLeavesOthersAlone(t *testing.T) {
+	store := newTestStore(t)
+	cwd := filepath.Join(t.TempDir(), "repo")
+	// A user's open session in the same directory must not be hijacked.
+	userSess, err := store.CreateManagedSession(cwd, "[]", 5, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateSessionName(userSess.ID, "my work"); err != nil {
+		t.Fatal(err)
+	}
+
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&gotBody)
+		sess, _ := store.CreateManagedSession(filepath.Join(cwd, ".claude-worktrees", "sched"), "[]", 5, 1, 0)
+		json.NewEncoder(w).Encode(map[string]string{"id": sess.ID})
+	}))
+	defer srv.Close()
+
+	s := New(store)
+	s.SetLoopback(srv.URL, "k")
+	task := db.ScheduledTask{ID: "t1", Name: "Nightly", TaskType: "claude", Command: "hi", WorkingDirectory: cwd, SessionID: &userSess.ID}
+
+	id, err := s.ensureManagedSession(task)
+	if err != nil {
+		t.Fatalf("ensureManagedSession: %v", err)
+	}
+	if id == userSess.ID {
+		t.Fatal("scheduler took over the user's session")
+	}
+	if gotBody["worktree"] != true {
+		t.Errorf("expected worktree=true in create request, got %v", gotBody)
+	}
+	if gotBody["cwd"] != cwd {
+		t.Errorf("cwd: got %v want %s", gotBody["cwd"], cwd)
+	}
+	if n, _ := gotBody["name"].(string); n == "" {
+		t.Error("worktree creation requires a name")
+	}
+	got, _ := store.GetSessionByID(id)
+	if got.ScheduledTaskID != "t1" {
+		t.Errorf("new session not tagged as scheduled: %q", got.ScheduledTaskID)
+	}
+	if !strings.HasPrefix(got.Name, schedulerSessionPrefix) {
+		t.Errorf("new session name: %q", got.Name)
+	}
+	if u, _ := store.GetSessionByID(userSess.ID); u.Name != "my work" {
+		t.Errorf("user session renamed to %q", u.Name)
+	}
+}
+
+func TestEnsureManagedSessionReusesOpenScheduledSession(t *testing.T) {
+	store := newTestStore(t)
+	prev, _ := store.CreateManagedSession("/tmp/wt-prev", "[]", 5, 1, 0)
+	store.SetSessionScheduledTask(prev.ID, "t1")
+	store.UpdateSessionName(prev.ID, schedulerSessionPrefix+"Nightly — Jan 1 00:00")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("no session should be created, got request to %s", r.URL.Path)
+	}))
+	defer srv.Close()
+	s := New(store)
+	s.SetLoopback(srv.URL, "k")
+
+	id, err := s.ensureManagedSession(db.ScheduledTask{ID: "t1", Name: "Nightly", WorkingDirectory: "/tmp/repo"})
+	if err != nil || id != prev.ID {
+		t.Fatalf("got %q, %v; want reuse of %s", id, err, prev.ID)
+	}
+}
+
+func TestEnsureManagedSessionFallsBackToPlainDirectory(t *testing.T) {
+	store := newTestStore(t)
+	cwd := filepath.Join(t.TempDir(), "notarepo")
+
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		json.NewDecoder(r.Body).Decode(&b)
+		bodies = append(bodies, b)
+		if b["worktree"] == true {
+			http.Error(w, "not a git repo", http.StatusBadRequest)
+			return
+		}
+		sess, _ := store.CreateManagedSession(cwd, "[]", 5, 1, 0)
+		json.NewEncoder(w).Encode(map[string]string{"id": sess.ID})
+	}))
+	defer srv.Close()
+
+	s := New(store)
+	s.SetLoopback(srv.URL, "k")
+	id, err := s.ensureManagedSession(db.ScheduledTask{ID: "t9", Name: "Nightly", WorkingDirectory: cwd})
+	if err != nil {
+		t.Fatalf("ensureManagedSession: %v", err)
+	}
+	if len(bodies) != 2 || bodies[1]["worktree"] == true {
+		t.Fatalf("expected worktree attempt then plain create, got %v", bodies)
+	}
+	got, _ := store.GetSessionByID(id)
+	if got.ScheduledTaskID != "t9" {
+		t.Errorf("fallback session not tagged: %q", got.ScheduledTaskID)
 	}
 }

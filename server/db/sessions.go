@@ -35,9 +35,12 @@ type Session struct {
 	Agent                  string    `json:"agent"`
 	WorktreeCWD            string    `json:"worktree_cwd,omitempty"`
 	SkillEnforcementMode   string    `json:"skill_enforcement_mode"`
+	// ScheduledTaskID is non-empty for sessions created by the scheduler for
+	// a scheduled task, so later runs can find and reuse them.
+	ScheduledTaskID string `json:"scheduled_task_id,omitempty"`
 }
 
-const sessionColumns = `id, computer_name, project_path, COALESCE(transcript_path,''), status, created_at, last_seen_at, archived, mode, COALESCE(cwd,''), COALESCE(allowed_tools,''), max_turns, max_budget_usd, initialized, COALESCE(claude_session_id,''), max_continuations, COALESCE(activity_state,'idle'), turn_count, COALESCE(name,''), compact_every_n_continues, COALESCE(model,''), COALESCE(agent,'claude'), COALESCE(worktree_cwd,''), COALESCE(skill_enforcement_mode,'structural')`
+const sessionColumns = `id, computer_name, project_path, COALESCE(transcript_path,''), status, created_at, last_seen_at, archived, mode, COALESCE(cwd,''), COALESCE(allowed_tools,''), max_turns, max_budget_usd, initialized, COALESCE(claude_session_id,''), max_continuations, COALESCE(activity_state,'idle'), turn_count, COALESCE(name,''), compact_every_n_continues, COALESCE(model,''), COALESCE(agent,'claude'), COALESCE(worktree_cwd,''), COALESCE(skill_enforcement_mode,'structural'), COALESCE(scheduled_task_id,'')`
 
 func scanSession(scanner interface{ Scan(...interface{}) error }) (Session, error) {
 	var sess Session
@@ -48,7 +51,7 @@ func scanSession(scanner interface{ Scan(...interface{}) error }) (Session, erro
 		&sess.Mode, &sess.CWD, &sess.AllowedTools, &sess.MaxTurns, &sess.MaxBudgetUSD, &initialized,
 		&sess.ClaudeSessionID, &sess.MaxContinuations, &sess.ActivityState,
 		&sess.TurnCount, &sess.Name, &sess.CompactEveryNContinues, &sess.Model,
-		&sess.Agent, &sess.WorktreeCWD, &sess.SkillEnforcementMode,
+		&sess.Agent, &sess.WorktreeCWD, &sess.SkillEnforcementMode, &sess.ScheduledTaskID,
 	)
 	if err != nil {
 		return sess, err
@@ -418,4 +421,32 @@ func (s *Store) RecentDirectories(limit int) ([]RecentDir, error) {
 		dirs = append(dirs, d)
 	}
 	return dirs, rows.Err()
+}
+
+// SetSessionScheduledTask tags a session as created for a scheduled task.
+func (s *Store) SetSessionScheduledTask(id, taskID string) error {
+	res, err := s.db.Exec("UPDATE sessions SET scheduled_task_id = ? WHERE id = ? AND deleted_at IS NULL", taskID, id)
+	if err != nil {
+		return fmt.Errorf("set session scheduled task: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("session %s not found", id)
+	}
+	return nil
+}
+
+// GetOpenScheduledSession returns the most recent open (not archived, not
+// deleted) managed session created for the given scheduled task, or nil.
+func (s *Store) GetOpenScheduledSession(taskID string) (*Session, error) {
+	row := s.db.QueryRow(`SELECT `+sessionColumns+` FROM sessions
+		WHERE mode = 'managed' AND scheduled_task_id = ? AND archived = 0 AND deleted_at IS NULL
+		ORDER BY created_at DESC, rowid DESC LIMIT 1`, taskID)
+	sess, err := scanSession(row)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get open scheduled session: %w", err)
+	}
+	return &sess, nil
 }
