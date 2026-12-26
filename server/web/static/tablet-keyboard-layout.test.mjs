@@ -65,12 +65,33 @@ test('base .dashboard has overflow: hidden to contain layout', () => {
   );
 });
 
-test('base .main has min-height: 0 for flex containment', () => {
-  assert.ok(baseMain, '.main base rule must exist');
-  assert.match(
-    baseMain,
-    /min-height:\s*0/,
-    '.main must have min-height: 0 in base styles so flex column layout stays contained at all viewport widths'
+test('mobile .main has min-height: 0 for flex containment', () => {
+  // min-height: 0 lives inside the mobile media query so the flex column
+  // layout stays contained when the keyboard is open.  On desktop the
+  // dashboard is a flex row so it is not needed.
+  //
+  // Find the second @media (max-width: 768px) block — the main layout one
+  // (the first one only targets skill action buttons).
+  const mediaRegex = /@media\s*\(max-width:\s*768px\)\s*\{/g;
+  const blocks = [];
+  let m;
+  while ((m = mediaRegex.exec(css)) !== null) {
+    blocks.push(m.index);
+  }
+  // The main mobile block is the large one; find it by scanning for the
+  // .main rule within each block's extent.
+  let found = false;
+  for (const startIdx of blocks) {
+    // Extract a generous slice from the block start
+    const slice = css.slice(startIdx, startIdx + 8000);
+    if (/\.main\s*\{[^}]*min-height:\s*0/.test(slice)) {
+      found = true;
+      break;
+    }
+  }
+  assert.ok(
+    found,
+    '.main must have min-height: 0 inside a mobile @media (max-width: 768px) block'
   );
 });
 
