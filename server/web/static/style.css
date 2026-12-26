@@ -299,7 +299,6 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
 }
 
 .main-header {
@@ -1924,6 +1923,9 @@ body {
 
   .dashboard {
     flex-direction: column;
+    height: 100dvh;
+    height: var(--app-height, 100dvh);
+    overflow: hidden;
   }
 
   /* Hamburger button */
@@ -1938,6 +1940,13 @@ body {
     padding: 4px;
     margin-right: 8px;
     flex-shrink: 0;
+  }
+
+  /* Fix flex chain: .main needs min-height:0 so the column layout
+     stays contained within the dashboard height (chat-area scrolls
+     internally instead of the document scrolling). */
+  .main {
+    min-height: 0;
   }
 
   /* Main header mobile layout */

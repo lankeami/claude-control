@@ -349,17 +349,31 @@ document.addEventListener('alpine:init', () => {
       // On mobile the document scrolls (chat-area grows to content height),
       // so the jump-to-bottom button tracks window scroll there.
       window.addEventListener('scroll', () => this.updateJumpToBottom(), { passive: true });
-      // Mobile virtual keyboard fix: track visual viewport height so the
-      // layout shrinks when the keyboard opens (iOS Safari ignores
-      // interactive-widget, so we need the JS fallback).
+      // Virtual keyboard fix: track visual viewport height so the layout
+      // shrinks when the keyboard opens (iOS Safari ignores
+      // interactive-widget, so we need the JS fallback).  This covers
+      // phones AND iPads — the keyboard pushes the viewport on both.
       if (window.visualViewport) {
-        const updateAppHeight = () => {
+        const updateViewport = () => {
           document.documentElement.style.setProperty('--app-height', `${window.visualViewport.height}px`);
+          document.documentElement.style.setProperty('--viewport-offset-top', `${window.visualViewport.offsetTop}px`);
+          // When the virtual keyboard pushes the viewport (offsetTop > 0)
+          // or the document has scrolled, reset to the top.  Without this
+          // iPad scrolls the page behind the keyboard, leaving an empty
+          // gap above the UI.
+          if (window.visualViewport.offsetTop > 0 || document.scrollingElement.scrollTop !== 0) {
+            window.scrollTo(0, 0);
+          }
         };
-        window.visualViewport.addEventListener('resize', updateAppHeight);
-        updateAppHeight();
+        // iOS fires 'scroll' on visualViewport when the keyboard pushes
+        // the viewport, not just 'resize', so listen to both.
+        window.visualViewport.addEventListener('resize', updateViewport);
+        window.visualViewport.addEventListener('scroll', updateViewport);
+        updateViewport();
       }
-      if (window.matchMedia('(max-width: 768px)').matches) {
+      // Fallback: on touch devices without visualViewport support, still
+      // prevent the document from scrolling on mobile-width screens.
+      if (!window.visualViewport && window.matchMedia('(max-width: 768px)').matches) {
         window.addEventListener('scroll', () => {
           if (document.scrollingElement.scrollTop !== 0) {
             document.scrollingElement.scrollTop = 0;
