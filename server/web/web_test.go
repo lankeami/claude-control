@@ -309,6 +309,35 @@ func TestIPadViewportScrollPrevention(t *testing.T) {
 	}
 }
 
+// Issue #388: after the iPad keyboard is dismissed, --app-height must reset
+// to the full viewport height with no residual offset or gap.  The JS
+// updateViewport handler should remove --app-height (letting the CSS fallback
+// 100dvh take over) when visualViewport.height matches window.innerHeight,
+// and must also clear --viewport-offset-top to 0px.
+func TestKeyboardDismissLayoutRestoration(t *testing.T) {
+	jsData, err := fs.ReadFile(staticFiles, "static/app.js")
+	if err != nil {
+		t.Fatal("failed to read app.js:", err)
+	}
+	js := string(jsData)
+
+	// The updateViewport handler must detect when the keyboard is fully
+	// dismissed (visualViewport.height matches window.innerHeight) and remove
+	// the --app-height property so the CSS fallback (100dvh) takes over.
+	// A stale pixel value can cause layout issues on rotation or resize.
+	if !strings.Contains(js, "removeProperty('--app-height')") {
+		t.Error("app.js must call removeProperty('--app-height') when the keyboard is dismissed " +
+			"so the CSS fallback 100dvh takes over and no stale pixel value remains (issue #388)")
+	}
+
+	// The handler must compare visualViewport.height against
+	// window.innerHeight to detect keyboard dismissal.
+	if !strings.Contains(js, "innerHeight") {
+		t.Error("app.js updateViewport must compare visualViewport.height to window.innerHeight " +
+			"to detect keyboard dismissal (issue #388)")
+	}
+}
+
 func TestSwitchToPullBranchUsesShellNotPrompt(t *testing.T) {
 	data, err := fs.ReadFile(staticFiles, "static/app.js")
 	if err != nil {

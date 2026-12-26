@@ -103,3 +103,25 @@ test('base .dashboard is a flex column layout', () => {
     '.dashboard must use flex layout'
   );
 });
+
+// Issue #388: keyboard-dismiss layout restoration.
+// After the iPad keyboard closes, --app-height must reset to the full viewport
+// height so no empty gap remains.  The JS side handles this by removing the
+// --app-height property (letting the CSS fallback 100dvh take over), which we
+// verify here by checking that app.js contains the removeProperty call.
+const appJs = readFileSync(join(dir, 'app.js'), 'utf8');
+
+test('app.js removes --app-height on keyboard dismiss (restores full viewport)', () => {
+  assert.ok(
+    appJs.includes("removeProperty('--app-height')"),
+    'app.js must call removeProperty(\'--app-height\') when the keyboard is dismissed ' +
+    'so the CSS fallback 100dvh takes over and no stale pixel value or gap remains'
+  );
+});
+
+test('app.js compares visualViewport.height to innerHeight for keyboard-dismiss detection', () => {
+  assert.ok(
+    appJs.includes('innerHeight'),
+    'app.js updateViewport must reference window.innerHeight to detect when the keyboard is fully dismissed'
+  );
+});

@@ -355,7 +355,17 @@ document.addEventListener('alpine:init', () => {
       // phones AND iPads — the keyboard pushes the viewport on both.
       if (window.visualViewport) {
         const updateViewport = () => {
-          document.documentElement.style.setProperty('--app-height', `${window.visualViewport.height}px`);
+          const vvHeight = window.visualViewport.height;
+          const fullHeight = window.innerHeight;
+          // When the keyboard is fully dismissed (visualViewport height matches
+          // the full window height), remove --app-height so the CSS fallback
+          // 100dvh takes over.  A stale pixel value would cause layout issues
+          // on device rotation or window resize.
+          if (Math.abs(vvHeight - fullHeight) < 1) {
+            document.documentElement.style.removeProperty('--app-height');
+          } else {
+            document.documentElement.style.setProperty('--app-height', `${vvHeight}px`);
+          }
           document.documentElement.style.setProperty('--viewport-offset-top', `${window.visualViewport.offsetTop}px`);
           // When the virtual keyboard pushes the viewport (offsetTop > 0)
           // or the document has scrolled, reset to the top.  Without this
