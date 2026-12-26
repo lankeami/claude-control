@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-26
+
+- [1ff409a](https://github.com/lankeami/claude-control/commit/1ff409ae3d73006189390b414322d101a495c90b) fix: apply --app-height CSS to all viewports so iPad keyboard doesn't scroll content away
+  The --app-height variable (set by JS from visualViewport.height) was only consumed inside @media (max-width: 768px). iPad in landscape is wider than 768px, so the desktop .dashboard used a fixed height: 100vh that doesn't shrink when the on-screen keyboard opens, causing the input area to scroll out of view.
+- [46e7fd9](https://github.com/lankeami/claude-control/commit/46e7fd9679c8c951468fa754c81030036df12107) fix: prevent iPad keyboard from scrolling page away from input area (#388)
+  The virtual keyboard on iPad causes the browser to scroll the document, pushing the UI off-screen and leaving an empty gap.  Three changes fix this:
+
 ## 2026-12-12
 
 - [cfd7140](https://github.com/lankeami/claude-control/commit/cfd7140ee7121aa45411679def76c82f4548509d) test: failing status-line model seeding test (issue #382, TDD red)

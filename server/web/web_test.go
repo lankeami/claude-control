@@ -253,6 +253,91 @@ func TestMobileKeyboardScrollPrevention(t *testing.T) {
 	}
 }
 
+func TestIPadViewportScrollPrevention(t *testing.T) {
+	jsData, err := fs.ReadFile(staticFiles, "static/app.js")
+	if err != nil {
+		t.Fatal("failed to read app.js:", err)
+	}
+	js := string(jsData)
+
+	// The visualViewport handler must set --viewport-offset-top so CSS can
+	// react to the keyboard pushing the viewport on iPad (#388).
+	if !strings.Contains(js, "--viewport-offset-top") {
+		t.Error("app.js must set --viewport-offset-top CSS variable from visualViewport.offsetTop (issue #388)")
+	}
+
+	// Must listen for 'scroll' events on visualViewport, not just 'resize',
+	// because iOS fires scroll events when the keyboard pushes the viewport.
+	if !strings.Contains(js, `visualViewport.addEventListener('scroll'`) {
+		t.Error("app.js must listen for 'scroll' events on visualViewport to catch iPad keyboard push (issue #388)")
+	}
+
+	// Must call window.scrollTo(0, 0) to prevent the document from scrolling
+	// away when the keyboard opens on iPad.
+	if !strings.Contains(js, "window.scrollTo(0, 0)") {
+		t.Error("app.js must call window.scrollTo(0, 0) in the viewport handler to prevent iPad scroll-away (issue #388)")
+	}
+
+	// The base .dashboard rule must use --app-height so the layout adjusts
+	// on iPad-width screens (not just at <=768px).
+	cssData, err := fs.ReadFile(staticFiles, "static/style.css")
+	if err != nil {
+		t.Fatal("failed to read style.css:", err)
+	}
+	css := string(cssData)
+
+	// Find the base .dashboard rule (before any @media block)
+	mobileIdx := strings.Index(css, "@media (max-width: 768px)")
+	baseCss := css
+	if mobileIdx > 0 {
+		baseCss = css[:mobileIdx]
+	}
+	dashIdx := strings.Index(baseCss, ".dashboard")
+	if dashIdx < 0 {
+		t.Fatal("expected a .dashboard rule before the mobile media query")
+	}
+	dashRule := baseCss[dashIdx:]
+	braceEnd := strings.Index(dashRule, "}")
+	if braceEnd > 0 {
+		dashRule = dashRule[:braceEnd]
+	}
+	if !strings.Contains(dashRule, "--app-height") {
+		t.Error("base .dashboard rule must use var(--app-height) for height so the layout adjusts on iPad when the keyboard opens (issue #388)")
+	}
+	if !strings.Contains(dashRule, "overflow: hidden") && !strings.Contains(dashRule, "overflow:hidden") {
+		t.Error("base .dashboard rule must set overflow:hidden to prevent document scroll on iPad (issue #388)")
+	}
+}
+
+// Issue #388: after the iPad keyboard is dismissed, --app-height must reset
+// to the full viewport height with no residual offset or gap.  The JS
+// updateViewport handler should remove --app-height (letting the CSS fallback
+// 100dvh take over) when visualViewport.height matches window.innerHeight,
+// and must also clear --viewport-offset-top to 0px.
+func TestKeyboardDismissLayoutRestoration(t *testing.T) {
+	jsData, err := fs.ReadFile(staticFiles, "static/app.js")
+	if err != nil {
+		t.Fatal("failed to read app.js:", err)
+	}
+	js := string(jsData)
+
+	// The updateViewport handler must detect when the keyboard is fully
+	// dismissed (visualViewport.height matches window.innerHeight) and remove
+	// the --app-height property so the CSS fallback (100dvh) takes over.
+	// A stale pixel value can cause layout issues on rotation or resize.
+	if !strings.Contains(js, "removeProperty('--app-height')") {
+		t.Error("app.js must call removeProperty('--app-height') when the keyboard is dismissed " +
+			"so the CSS fallback 100dvh takes over and no stale pixel value remains (issue #388)")
+	}
+
+	// The handler must compare visualViewport.height against
+	// window.innerHeight to detect keyboard dismissal.
+	if !strings.Contains(js, "innerHeight") {
+		t.Error("app.js updateViewport must compare visualViewport.height to window.innerHeight " +
+			"to detect keyboard dismissal (issue #388)")
+	}
+}
+
 func TestSwitchToPullBranchUsesShellNotPrompt(t *testing.T) {
 	data, err := fs.ReadFile(staticFiles, "static/app.js")
 	if err != nil {
