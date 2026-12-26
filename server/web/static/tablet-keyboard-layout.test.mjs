@@ -125,3 +125,39 @@ test('app.js compares visualViewport.height to innerHeight for keyboard-dismiss 
     'app.js updateViewport must reference window.innerHeight to detect when the keyboard is fully dismissed'
   );
 });
+
+// --- Tier: keyboard dismiss edge cases ---
+
+test('app.js listens for orientationchange to recalculate viewport on iPad rotation', () => {
+  // When the iPad is rotated while the keyboard is open, the viewport
+  // dimensions change but iOS may not fire a visualViewport resize in time.
+  // Listening for orientationchange (or the equivalent) ensures the layout
+  // is recalculated.
+  assert.ok(
+    appJs.includes('orientationchange'),
+    'app.js must listen for orientationchange to handle iPad rotation while keyboard is open'
+  );
+});
+
+test('app.js removes --viewport-offset-top on keyboard dismiss', () => {
+  // When the keyboard closes, --viewport-offset-top should be cleaned up
+  // (removed or set to 0px) so stale offset values do not interfere with
+  // the layout.
+  assert.ok(
+    appJs.includes("removeProperty('--viewport-offset-top')") ||
+    appJs.includes("setProperty('--viewport-offset-top', '0px')"),
+    'app.js must reset --viewport-offset-top when the keyboard is dismissed ' +
+    '(either removeProperty or set to 0px)'
+  );
+});
+
+test('app.js adds a blur listener on textarea/input to trigger viewport reset', () => {
+  // iOS Safari sometimes delays the visualViewport resize event after the
+  // keyboard closes.  Listening for blur on input elements ensures we
+  // recalculate promptly when the user taps away from the text field.
+  assert.ok(
+    appJs.includes('blur') && appJs.includes('updateViewport'),
+    'app.js must listen for blur events and call updateViewport so the layout ' +
+    'resets promptly when the keyboard is dismissed by tapping outside the input'
+  );
+});

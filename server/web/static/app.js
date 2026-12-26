@@ -363,10 +363,11 @@ document.addEventListener('alpine:init', () => {
           // on device rotation or window resize.
           if (Math.abs(vvHeight - fullHeight) < 1) {
             document.documentElement.style.removeProperty('--app-height');
+            document.documentElement.style.removeProperty('--viewport-offset-top');
           } else {
             document.documentElement.style.setProperty('--app-height', `${vvHeight}px`);
+            document.documentElement.style.setProperty('--viewport-offset-top', `${window.visualViewport.offsetTop}px`);
           }
-          document.documentElement.style.setProperty('--viewport-offset-top', `${window.visualViewport.offsetTop}px`);
           // When the virtual keyboard pushes the viewport (offsetTop > 0)
           // or the document has scrolled, reset to the top.  Without this
           // iPad scrolls the page behind the keyboard, leaving an empty
@@ -379,6 +380,23 @@ document.addEventListener('alpine:init', () => {
         // the viewport, not just 'resize', so listen to both.
         window.visualViewport.addEventListener('resize', updateViewport);
         window.visualViewport.addEventListener('scroll', updateViewport);
+        // Handle iPad rotation while keyboard is open — the viewport
+        // dimensions change and we need to recalculate immediately.
+        window.addEventListener('orientationchange', () => {
+          // Small delay: iOS updates innerHeight after the event fires.
+          setTimeout(updateViewport, 100);
+        });
+        // iOS Safari sometimes delays the visualViewport resize event
+        // after the keyboard closes.  Listening for blur on the document
+        // catches when the user taps away from any input, ensuring we
+        // call updateViewport promptly to reset the layout.
+        document.addEventListener('blur', (e) => {
+          if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) {
+            // Small delay so iOS has time to close the keyboard and
+            // update visualViewport dimensions before we read them.
+            setTimeout(updateViewport, 150);
+          }
+        }, true);
         updateViewport();
       }
       // Fallback: on touch devices without visualViewport support, still
