@@ -278,7 +278,6 @@ func (s *Scheduler) executeClaudeManaged(task db.ScheduledTask, run *db.TaskRun)
 	if err := s.store.SetTaskRunSession(run.ID, sessID); err != nil {
 		log.Printf("scheduler: failed to link run %s to session %s: %v", run.ID, sessID, err)
 	}
-	s.stampSchedulerSessionName(task, sessID)
 
 	body, _ := json.Marshal(map[string]string{"message": task.Command, "model": task.Model})
 	resp, err := s.loopbackPost("/api/sessions/"+sessID+"/message", body)
@@ -303,47 +302,50 @@ func (s *Scheduler) executeClaudeManaged(task db.ScheduledTask, run *db.TaskRun)
 	s.store.CompleteTaskRun(run.ID, 0, fmt.Sprintf("completed in managed session %s — open the session for the full transcript", sessID))
 }
 
-// schedulerSessionPrefix marks sessions the scheduler owns in the session
-// list; only these (or unnamed sessions) get renamed on each run, so sessions
-// the user created and named are never clobbered.
+// schedulerSessionPrefix marks sessions the scheduler created in the session
+// list.
 const schedulerSessionPrefix = "\U0001F558 " // 🕘
 
-func (s *Scheduler) stampSchedulerSessionName(task db.ScheduledTask, sessID string) {
-	sess, err := s.store.GetSessionByID(sessID)
-	if err != nil {
-		return
-	}
-	if sess.Name != "" && !strings.HasPrefix(sess.Name, schedulerSessionPrefix) {
-		return
-	}
-	name := fmt.Sprintf("%s%s — %s", schedulerSessionPrefix, task.Name, localNow().Format("Jan 2 15:04"))
-	if err := s.store.UpdateSessionName(sessID, name); err != nil {
-		log.Printf("scheduler: failed to name session %s: %v", sessID, err)
-	}
-}
-
-// ensureManagedSession picks the session a claude task run executes in:
-// the task's linked session if it is managed, otherwise the managed session
-// for the task's working directory, creating one via the local API if needed.
+// ensureManagedSession picks the session a claude task run executes in. It
+// never touches sessions the user opened: it reuses an open session created
+// by an earlier run of the same task, otherwise creates a fresh session in its
+// own git worktree (falling back to the plain directory when it is not a git
+// repo) and tags it so later runs can find it.
 func (s *Scheduler) ensureManagedSession(task db.ScheduledTask) (string, error) {
-	if task.SessionID != nil && *task.SessionID != "" {
-		if sess, err := s.store.GetSessionByID(*task.SessionID); err == nil && sess.Mode == "managed" {
-			return sess.ID, nil
-		}
-	}
-	if sess, err := s.store.GetManagedSessionByCWD(task.WorkingDirectory); err != nil {
+	if sess, err := s.store.GetOpenScheduledSession(task.ID); err != nil {
 		return "", err
 	} else if sess != nil {
 		return sess.ID, nil
 	}
 
-	body, _ := json.Marshal(map[string]string{"cwd": task.WorkingDirectory})
+	now := localNow()
+	name := fmt.Sprintf("%s%s — %s", schedulerSessionPrefix, task.Name, now.Format("Jan 2 15:04"))
+	wtName := "sched-" + task.Name + "-" + now.Format("20060102-150405")
+	id, err := s.createSession(map[string]any{"cwd": task.WorkingDirectory, "worktree": true, "name": wtName})
+	if err != nil {
+		log.Printf("scheduler: worktree session for task %q failed (%v); falling back to plain directory", task.Name, err)
+		id, err = s.createSession(map[string]any{"cwd": task.WorkingDirectory})
+		if err != nil {
+			return "", err
+		}
+	}
+	if err := s.store.SetSessionScheduledTask(id, task.ID); err != nil {
+		log.Printf("scheduler: failed to tag session %s: %v", id, err)
+	}
+	if err := s.store.UpdateSessionName(id, name); err != nil {
+		log.Printf("scheduler: failed to name session %s: %v", id, err)
+	}
+	return id, nil
+}
+
+func (s *Scheduler) createSession(req map[string]any) (string, error) {
+	body, _ := json.Marshal(req)
 	resp, err := s.loopbackPost("/api/sessions/create", body)
 	if err != nil {
 		return "", err
 	}
 	if resp.status < 200 || resp.status >= 300 {
-		return "", fmt.Errorf("create session: HTTP %d: %s", resp.status, resp.body)
+		return "", fmt.Errorf("create session: HTTP %d: %s", resp.status, strings.TrimSpace(resp.body))
 	}
 	var sess struct {
 		ID string `json:"id"`

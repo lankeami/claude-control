@@ -310,3 +310,39 @@ func TestGetTasksDueForExecutionCrossTimezone(t *testing.T) {
 		t.Errorf("one minute before due (cross-zone now): got %d tasks, want 0", len(tasks))
 	}
 }
+
+func TestScheduledSessionLookup(t *testing.T) {
+	store := newTestStore(t)
+	a, err := store.CreateManagedSession("/tmp/wt-a", "[]", 5, 1, 0)
+	if err != nil {
+		t.Fatalf("CreateManagedSession: %v", err)
+	}
+	b, _ := store.CreateManagedSession("/tmp/wt-b", "[]", 5, 1, 0)
+
+	if got, err := store.GetOpenScheduledSession("task-1"); err != nil || got != nil {
+		t.Fatalf("before tagging: got %v, %v; want nil, nil", got, err)
+	}
+	if err := store.SetSessionScheduledTask(a.ID, "task-1"); err != nil {
+		t.Fatalf("SetSessionScheduledTask: %v", err)
+	}
+	got, err := store.GetOpenScheduledSession("task-1")
+	if err != nil || got == nil || got.ID != a.ID {
+		t.Fatalf("lookup: got %v, %v; want session %s", got, err, a.ID)
+	}
+	if got.ScheduledTaskID != "task-1" {
+		t.Errorf("ScheduledTaskID: got %q", got.ScheduledTaskID)
+	}
+	// Untagged and other-task sessions are never returned.
+	if got, _ := store.GetOpenScheduledSession("task-2"); got != nil {
+		t.Errorf("task-2 should have no session, got %s", got.ID)
+	}
+	_ = b
+
+	// Archived sessions are not "open".
+	if err := store.SetArchived(a.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.GetOpenScheduledSession("task-1"); got != nil {
+		t.Errorf("archived session must not be reused, got %s", got.ID)
+	}
+}

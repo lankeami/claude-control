@@ -17,7 +17,7 @@ var sessionColumnList = []string{
 	"transcript_path", "mode", "cwd", "allowed_tools", "max_turns", "max_budget_usd", "initialized",
 	"claude_session_id", "turn_count", "auto_continue_threshold", "max_continuations", "activity_state",
 	"name", "compact_every_n_continues", "model", "deleted_at", "agent", "worktree_cwd",
-	"skill_enforcement_mode",
+	"skill_enforcement_mode", "scheduled_task_id",
 }
 
 type Store struct {
@@ -240,6 +240,7 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE pipeline_runs ADD COLUMN working_dir TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN worktree_cwd TEXT`,
 		`ALTER TABLE sessions ADD COLUMN skill_enforcement_mode TEXT NOT NULL DEFAULT 'structural'`,
+		`ALTER TABLE sessions ADD COLUMN scheduled_task_id TEXT`,
 	}
 
 	for _, m := range migrations {
@@ -318,7 +319,8 @@ func rebuildSessionsTableIfNeeded(db *sql.DB) error {
 			deleted_at DATETIME,
 			agent TEXT NOT NULL DEFAULT 'claude',
 			worktree_cwd TEXT,
-			skill_enforcement_mode TEXT NOT NULL DEFAULT 'structural'
+			skill_enforcement_mode TEXT NOT NULL DEFAULT 'structural',
+			scheduled_task_id TEXT
 		)`,
 		`INSERT INTO sessions_new (` + cols + `) SELECT ` + cols + ` FROM sessions`,
 		`DROP TABLE sessions`,
