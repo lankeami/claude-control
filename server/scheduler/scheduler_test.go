@@ -1,12 +1,12 @@
 package scheduler
 
 import (
-	"strings"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -257,5 +257,38 @@ func TestEnsureManagedSessionReusesOpenScheduledSession(t *testing.T) {
 	id, err := s.ensureManagedSession(db.ScheduledTask{ID: "t1", Name: "Nightly", WorkingDirectory: "/tmp/repo"})
 	if err != nil || id != prev.ID {
 		t.Fatalf("got %q, %v; want reuse of %s", id, err, prev.ID)
+	}
+}
+
+func TestEnsureManagedSessionFallsBackToPlainDirectory(t *testing.T) {
+	store := newTestStore(t)
+	cwd := filepath.Join(t.TempDir(), "notarepo")
+
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		json.NewDecoder(r.Body).Decode(&b)
+		bodies = append(bodies, b)
+		if b["worktree"] == true {
+			http.Error(w, "not a git repo", http.StatusBadRequest)
+			return
+		}
+		sess, _ := store.CreateManagedSession(cwd, "[]", 5, 1, 0)
+		json.NewEncoder(w).Encode(map[string]string{"id": sess.ID})
+	}))
+	defer srv.Close()
+
+	s := New(store)
+	s.SetLoopback(srv.URL, "k")
+	id, err := s.ensureManagedSession(db.ScheduledTask{ID: "t9", Name: "Nightly", WorkingDirectory: cwd})
+	if err != nil {
+		t.Fatalf("ensureManagedSession: %v", err)
+	}
+	if len(bodies) != 2 || bodies[1]["worktree"] == true {
+		t.Fatalf("expected worktree attempt then plain create, got %v", bodies)
+	}
+	got, _ := store.GetSessionByID(id)
+	if got.ScheduledTaskID != "t9" {
+		t.Errorf("fallback session not tagged: %q", got.ScheduledTaskID)
 	}
 }
