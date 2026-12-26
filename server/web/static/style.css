@@ -95,7 +95,7 @@ body {
 .error-msg { color: var(--red); font-size: 0.8125rem; margin-top: 0.5rem; }
 
 /* Dashboard layout */
-.dashboard { display: flex; height: 100vh; }
+.dashboard { display: flex; height: var(--app-height, 100vh); overflow: hidden; }
 
 .sidebar {
   width: var(--sidebar-width);
