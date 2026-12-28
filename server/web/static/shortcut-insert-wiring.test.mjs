@@ -49,5 +49,12 @@ test('insertShortcut uses the helper and does not force focus', () => {
 
 test('textarea remembers its caret on blur', () => {
   const ta = html.slice(html.indexOf('<textarea x-ref="promptInput"'), html.indexOf('</textarea>', html.indexOf('<textarea x-ref="promptInput"')));
-  assert.match(ta, /@blur="[^"]*promptCaret = \$el\.selectionStart/);
+  assert.match(ta, /@blur="[^"]*promptCaret = \{ pos: \$el\.selectionStart, text: \$el\.value \}/);
+});
+
+test('insertShortcut ignores a stale caret snapshot', () => {
+  const start = app.indexOf('insertShortcut(value) {');
+  const body = app.slice(start, app.indexOf('sendShortcut(value, mode) {'));
+  assert.match(body, /_ccRememberedCaret\(this\.promptCaret, this\.inputText\)/);
+  assert.match(body, /this\.promptCaret = [^;]*\{ pos: res\.caret, text: res\.text \}/);
 });

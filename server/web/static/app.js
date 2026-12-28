@@ -224,7 +224,7 @@ document.addEventListener('alpine:init', () => {
     // Shortcuts state
     shortcuts: [],
     showShortcutPicker: false,
-    promptCaret: null, // last known textarea caret (captured on blur) for insert-mode shortcuts
+    promptCaret: null, // { pos, text } snapshot of the textarea caret (blur / last insert) for insert-mode shortcuts
     shortcutDragIdx: null,
     shortcutDragOverIdx: null,
     shortcutDragFromHandle: false,
@@ -1603,12 +1603,14 @@ document.addEventListener('alpine:init', () => {
     insertShortcut(value) {
       const ta = this.$refs.promptInput;
       const focused = ta && document.activeElement === ta;
-      const caret = focused ? ta.selectionStart : this.promptCaret;
+      const caret = focused
+        ? ta.selectionStart
+        : (window._ccRememberedCaret ? window._ccRememberedCaret(this.promptCaret, this.inputText) : null);
       const res = window._ccInsertAtCaret
         ? window._ccInsertAtCaret(this.inputText, caret, value)
         : { text: (this.inputText ? this.inputText.replace(/\s*$/, ' ') : '') + value, caret: null };
       this.inputText = res.text;
-      this.promptCaret = res.caret;
+      this.promptCaret = res.caret == null ? null : { pos: res.caret, text: res.text };
       // Run the same input-dependent updates as typing (auto-resize, slash menu)
       // without focusing the textarea, so the mobile keyboard stays down.
       this.$nextTick(() => {

@@ -954,7 +954,7 @@
                          :class="{ 'shell-input': shellMode }"
                          @keydown="handleSlashKeydown($event)"
                          @input="$el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 150) + 'px'; onSlashInput()"
-                         @blur="promptCaret = $el.selectionStart; setTimeout(() => showSlashMenu = false, 150)"
+                         @blur="promptCaret = { pos: $el.selectionStart, text: $el.value }; setTimeout(() => showSlashMenu = false, 150)"
                          :disabled="inputSending"></textarea>
                 </div>
                 <button class="btn btn-primary btn-sm" :disabled="(!inputText.trim() && !pendingImages.length) || inputSending"
