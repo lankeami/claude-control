@@ -40,10 +40,12 @@ type MockManager struct {
 	SetTranscriptCalls        []string
 	SentPrompts               []string
 	SentKeys                  []string
+	SentKeyTimes              []time.Time // wall-clock time of each SendKeys call, parallel to SentKeys
 	InterruptInteractiveCalls int
 	TouchInteractiveCalls     int
 	OnEnsureInteractive       func(sessionID string, opts managed.InteractiveOpts) (*managed.InteractiveProc, error)
 	OnSendPrompt              func(sessionID, text string) error
+	OnSendKeys                func(sessionID, seq string) error
 	OnShutdownInteractive     func(sessionID string, timeout time.Duration) error
 }
 
@@ -189,8 +191,20 @@ func (m *MockManager) SentPromptsCopy() []string {
 func (m *MockManager) SendKeys(sessionID, seq string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.OnSendKeys != nil {
+		if err := m.OnSendKeys(sessionID, seq); err != nil {
+			return err
+		}
+	}
 	m.SentKeys = append(m.SentKeys, seq)
+	m.SentKeyTimes = append(m.SentKeyTimes, time.Now())
 	return nil
+}
+
+func (m *MockManager) SentKeyTimesCopy() []time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]time.Time{}, m.SentKeyTimes...)
 }
 
 func (m *MockManager) SentKeysCopy() []string {
