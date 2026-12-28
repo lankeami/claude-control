@@ -625,6 +625,9 @@ body {
 
 /* Instruction bar (secondary) */
 .instruction-bar {
+  /* Query container for the shortcut picker's width (#399): cqw tracks the
+     chat column, which narrows when the Files panel is open. */
+  container-type: inline-size;
   padding: 0.5rem 1rem;
   border-top: 1px solid var(--border);
   display: flex;
@@ -2785,8 +2788,12 @@ body {
   box-shadow: 0 4px 16px rgba(0,0,0,0.15);
   /* Wide + tall enough that a full shortcut set fits without scrolling (#399).
      The popup's containing block is the tiny button wrapper, so the width must
-     be explicit; it is bounded by the viewport minus the sidebar. */
+     be explicit. It is bounded by the .instruction-bar container (100cqw is
+     its content box: the chat column minus its side padding), not the
+     viewport: the chat column clips overflow and shrinks when the Files panel
+     is open. The vw line is the fallback for browsers without cq units. */
   width: min(720px, calc(100vw - var(--sidebar-width, 260px) - 48px));
+  width: min(720px, 100cqw);
   max-height: min(70vh, 640px);
   overflow-y: auto;
   z-index: 50;

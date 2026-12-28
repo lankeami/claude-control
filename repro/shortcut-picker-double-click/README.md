@@ -52,3 +52,27 @@ the popup, the click is retargeted to the popup (the common ancestor), and
 1px inside the right edge, 250ms press) reproduced it in headless Chromium
 (`click target popup`, nothing sent). Fix: no `:active` transform on desktop
 or under `(pointer: fine)`; touch keeps its press feedback.
+
+## Verification matrix (`verify.test.mjs`)
+
+`verify.mjs` runs desktop 1280x800 and 1024x768 plus phone 390x844, each in
+light and dark mode, with 32 tiles (30 send/shell, 2 insert). Per cell it
+asserts: every tile shows without an inner scrollbar and is hit at its centre
+(not clipped by the chat column's `overflow: hidden` or covered by a panel),
+the popup follows the colour scheme, desktop has no backdrop and more than 6
+columns, the phone bottom sheet is docked full-width over a full-screen
+backdrop that dismisses it, an insert tile fills the prompt and keeps the
+picker open, and one click/tap on a send tile sends it and closes the picker.
+Screenshots land in `SHORTCUT_PICKER_SHOTS` (committed copies:
+`docs/evidence/issue-399/`).
+
+The centre hit test caught a clipping bug at 1024x768: the Files panel
+narrows the chat column to 476px, and a popup sized from `100vw` minus the
+sidebar (716px) lost its last four columns, including the insert tiles. The
+popup now sizes from `.instruction-bar` as a query container
+(`width: min(720px, 100cqw)`).
+
+```bash
+node --test repro/shortcut-picker-double-click/verify.test.mjs
+SHORTCUT_PICKER_REF='772c204^' node --test repro/shortcut-picker-double-click/verify.test.mjs   # red: pre-fix CSS
+```
