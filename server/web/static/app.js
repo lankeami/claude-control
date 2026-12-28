@@ -224,6 +224,7 @@ document.addEventListener('alpine:init', () => {
     // Shortcuts state
     shortcuts: [],
     showShortcutPicker: false,
+    promptCaret: null, // last known textarea caret (captured on blur) for insert-mode shortcuts
     shortcutDragIdx: null,
     shortcutDragOverIdx: null,
     shortcutDragFromHandle: false,
@@ -1599,7 +1600,30 @@ document.addEventListener('alpine:init', () => {
 
     // --- End slash commands ---
 
+    insertShortcut(value) {
+      const ta = this.$refs.promptInput;
+      const focused = ta && document.activeElement === ta;
+      const caret = focused ? ta.selectionStart : this.promptCaret;
+      const res = window._ccInsertAtCaret
+        ? window._ccInsertAtCaret(this.inputText, caret, value)
+        : { text: (this.inputText ? this.inputText.replace(/\s*$/, ' ') : '') + value, caret: null };
+      this.inputText = res.text;
+      this.promptCaret = res.caret;
+      // Run the same input-dependent updates as typing (auto-resize, slash menu)
+      // without focusing the textarea, so the mobile keyboard stays down.
+      this.$nextTick(() => {
+        if (!ta) return;
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        if (focused && res.caret != null) ta.setSelectionRange(res.caret, res.caret);
+      });
+    },
+
     sendShortcut(value, mode) {
+      if (mode === 'insert') {
+        // Insert-mode tiles fill the prompt and keep the picker open for chaining.
+        this.insertShortcut(value);
+        return;
+      }
       this.showShortcutPicker = false;
       const sess = this.currentSession;
       if (mode === 'shell' && sess?.mode === 'managed') {
