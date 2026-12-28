@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-28
+
+- [85ef34c](https://github.com/lankeami/claude-control/commit/85ef34c2eee1b67be68038e4834c0a81f5b2a33c) Add failing test for phone keyboard scroll feedback loop (#391)
+  Executes the real visualViewport block from app.js init() against a simulated phone layout with a focused textarea and asserts the scroll handler neither calls window.scrollTo(0, 0) nor re-enters itself.
+
 ## 2026-12-26
 
 - [1ff409a](https://github.com/lankeami/claude-control/commit/1ff409ae3d73006189390b414322d101a495c90b) fix: apply --app-height CSS to all viewports so iPad keyboard doesn't scroll content away
