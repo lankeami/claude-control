@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-28
+
+- [85ef34c](https://github.com/lankeami/claude-control/commit/85ef34c2eee1b67be68038e4834c0a81f5b2a33c) Add failing test for phone keyboard scroll feedback loop (#391)
+  Executes the real visualViewport block from app.js init() against a simulated phone layout with a focused textarea and asserts the scroll handler neither calls window.scrollTo(0, 0) nor re-enters itself.
+- [491340c](https://github.com/lankeami/claude-control/commit/491340c73213352d48f869532a39955d77f0d13e) Add explainer for virtual keyboard + textarea scroll behaviour (#391)
+  Documents layout vs visual viewport, per-browser visualViewport semantics, iOS ignoring interactive-widget, iPadOS keyboard modes, focus scroll-into-view, resize/scroll feedback loops, emulation limits, and the device testing matrix. Linked from CLAUDE.md; guarded by a Go test.
+- [3d33909](https://github.com/lankeami/claude-control/commit/3d33909a99c4cf4b03eea789a878de2442c69a81) Stop viewport handler fighting caret scroll on phone and tablet (#391)
+- [4527d98](https://github.com/lankeami/claude-control/commit/4527d98ee373240fbe7743a9cb61c085a7a8d022) Keep iPad document-scroll reset while keyboard is open (#391)
+- [ff57396](https://github.com/lankeami/claude-control/commit/ff5739630cf5d869e253d64f02623047c7e4e623) Sample scrollTop and activeElement in textarea capture, add --ref main (#391)
+- [7f9d976](https://github.com/lankeami/claude-control/commit/7f9d976facb0e669ce89acfbf1c1d6fd9722b340) Verify fixed build across viewports with focused-textarea screenshots (#391)
+- [3cedca9](https://github.com/lankeami/claude-control/commit/3cedca9274f0605c79903f4a67ae1a81b8b234ac) Pin pre-fix capture ref and stop test runs rewriting committed evidence (#391)
+- [1e09fa2](https://github.com/lankeami/claude-control/commit/1e09fa2afa0f2834f8101b275745dfa78d356005) Drop dead re-entrancy guard and cover INPUT, contentEditable and blur paths (#391)
+
 ## 2026-12-26
 
 - [1ff409a](https://github.com/lankeami/claude-control/commit/1ff409ae3d73006189390b414322d101a495c90b) fix: apply --app-height CSS to all viewports so iPad keyboard doesn't scroll content away

@@ -1,0 +1,2932 @@
+{
+  "profile": "phone-keyboard",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "keyboardModel": {
+    "height": 336
+  },
+  "layoutBeforeTap": {
+    "innerHeight": 844,
+    "scrollHeight": 844,
+    "clientHeight": 844,
+    "documentScrollable": false,
+    "htmlOverflow": "clip",
+    "textareaBottom": 464
+  },
+  "focusedAtEnd": "promptInput",
+  "consoleErrors": [],
+  "log": [
+    {
+      "t": 82,
+      "type": "vv:resize",
+      "scrollTop": 0,
+      "vvHeight": 844,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "BODY"
+    },
+    {
+      "t": 92,
+      "type": "vv:resize",
+      "scrollTop": 0,
+      "vvHeight": 844,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "BODY"
+    },
+    {
+      "t": 163,
+      "type": "focus",
+      "scrollTop": 0,
+      "vvHeight": 844,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "target": "promptInput"
+    },
+    {
+      "t": 163,
+      "type": "kb-open",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "height": 336,
+      "panTarget": 300
+    },
+    {
+      "t": 163,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "why": "reveal caret on focus",
+      "offsetTop": 300
+    },
+    {
+      "t": 181,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": null,
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 181,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 182,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 182,
+      "type": "vv:resize",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 200,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 978,
+      "type": "mark:before-focus",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 990,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 999,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1010,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1018,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1036,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1039,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1050,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1061,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1070,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1081,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1091,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1101,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1111,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1121,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1130,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1140,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1151,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1161,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1171,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1180,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1189,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1200,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1210,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1220,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1231,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1241,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1251,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1261,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1270,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1281,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1290,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1301,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1311,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1321,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1331,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1333,
+      "type": "mark:typing-start",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1338,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1342,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 1
+    },
+    {
+      "t": 1342,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1349,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1360,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1361,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1361,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1363,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1369,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1379,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1380,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1389,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 2
+    },
+    {
+      "t": 1389,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1391,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1401,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1406,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1406,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1407,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1408,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1419,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1425,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1429,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1432,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 3
+    },
+    {
+      "t": 1432,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1439,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1451,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1451,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1451,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1452,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1460,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1468,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1469,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1476,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 4
+    },
+    {
+      "t": 1476,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1486,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1489,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1494,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1494,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1495,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1500,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1510,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1512,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1519,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1521,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 5
+    },
+    {
+      "t": 1521,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1536,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1537,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1537,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1538,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1538,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1550,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1555,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1559,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1565,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 6
+    },
+    {
+      "t": 1565,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1569,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1581,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1581,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1581,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1582,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1589,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1601,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1602,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1609,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 7
+    },
+    {
+      "t": 1609,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1618,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1627,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1627,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1628,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1629,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1639,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1646,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1650,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1652,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 8
+    },
+    {
+      "t": 1652,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1660,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1669,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1669,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1670,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1670,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1679,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1687,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1689,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1695,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 9
+    },
+    {
+      "t": 1695,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1701,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1710,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1713,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1713,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1714,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1719,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1731,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1731,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1739,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 10
+    },
+    {
+      "t": 1739,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1754,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1755,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1756,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1757,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1760,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1769,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1774,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1779,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1785,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 11
+    },
+    {
+      "t": 1785,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1789,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1800,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1802,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1802,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1803,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1810,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1819,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1820,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1829,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1830,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 12
+    },
+    {
+      "t": 1830,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1839,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1849,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1849,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1850,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1851,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1861,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1868,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1869,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1875,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 13
+    },
+    {
+      "t": 1875,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1886,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1889,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1893,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1893,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1894,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1899,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1910,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1911,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1918,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1920,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 14
+    },
+    {
+      "t": 1920,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1936,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1936,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1937,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1938,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1939,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1950,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1955,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1959,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1965,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 15
+    },
+    {
+      "t": 1965,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 1970,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1980,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1982,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1982,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 1983,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1989,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2001,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2001,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2009,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2011,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 16
+    },
+    {
+      "t": 2011,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 2020,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2029,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2029,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 2030,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 2031,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2039,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2048,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2049,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2057,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 17
+    },
+    {
+      "t": 2057,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 2069,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2074,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2075,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 2076,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 2080,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2089,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2093,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2099,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2102,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 18
+    },
+    {
+      "t": 2102,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 2109,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2119,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2119,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 2121,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 2121,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2130,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2138,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2139,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2149,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 19
+    },
+    {
+      "t": 2149,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 2152,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2160,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2167,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2167,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 2168,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 2169,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2181,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2185,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2189,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2195,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "len": 20
+    },
+    {
+      "t": 2195,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 300
+    },
+    {
+      "t": 2203,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2210,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2212,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2212,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 300,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:61974/app.js:376:20) | at <anonymous>:87:58"
+    },
+    {
+      "t": 2214,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 2219,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2231,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2231,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2239,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2250,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2261,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2269,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2281,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2289,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2300,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2309,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2321,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2330,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2340,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2351,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2360,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2369,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2380,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2391,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2399,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2409,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2420,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2429,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2440,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2450,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2460,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2470,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2481,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2489,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2500,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2511,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2521,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2531,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2539,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2545,
+      "type": "mark:typing-end",
+      "scrollTop": 0,
+      "vvHeight": 508,
+      "vvOffsetTop": 0,
+      "appHeight": "508px",
+      "focused": "TEXTAREA"
+    }
+  ],
+  "summary": {
+    "profile": "phone-keyboard",
+    "focusedTextarea": true,
+    "focusedAtEnd": true,
+    "appScrollToTotal": 21,
+    "appScrollToDuringTyping": 20,
+    "vvEventsDuringTyping": 40,
+    "panFlipsDuringTyping": 39,
+    "samplesDuringTyping": 118,
+    "sampleOscillations": 40,
+    "focusLostSamples": 0,
+    "loopDetected": true
+  }
+}

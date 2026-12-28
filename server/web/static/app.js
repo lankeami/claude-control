@@ -354,6 +354,20 @@ document.addEventListener('alpine:init', () => {
       // interactive-widget, so we need the JS fallback).  This covers
       // phones AND iPads — the keyboard pushes the viewport on both.
       if (window.visualViewport) {
+        // Issue #391: the viewport handler must never fight the browser's
+        // caret-into-view scrolling.  On phones, iOS pans the visual
+        // viewport (offsetTop > 0) on focus and on every keystroke that
+        // moves the caret; forcing window.scrollTo(0, 0) in response fires
+        // another visualViewport 'scroll', iOS pans back, and the page
+        // rapidly jitters up and down.  See docs/virtual-keyboard-scroll.md.
+        const isTextInput = (el) => !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable === true);
+        // Phones (<= 768px) always let the browser keep the caret visible;
+        // only container layouts (tablet/desktop) reset the scroll position,
+        // and only when no text input is focused (#389 iPad gap fix).
+        const isContainerLayout = () => !window.matchMedia('(max-width: 768px)').matches;
+        // Every listener below goes through scheduleViewportUpdate, so a
+        // resize/scroll event fired synchronously by the writes in
+        // updateViewport only schedules the next frame; it cannot re-enter.
         const updateViewport = () => {
           const vvHeight = window.visualViewport.height;
           const fullHeight = window.innerHeight;
@@ -368,33 +382,59 @@ document.addEventListener('alpine:init', () => {
             document.documentElement.style.setProperty('--app-height', `${vvHeight}px`);
             document.documentElement.style.setProperty('--viewport-offset-top', `${window.visualViewport.offsetTop}px`);
           }
-          // When the virtual keyboard pushes the viewport (offsetTop > 0)
-          // or the document has scrolled, reset to the top.  Without this
-          // iPad scrolls the page behind the keyboard, leaving an empty
-          // gap above the UI.
-          if (window.visualViewport.offsetTop > 0 || document.scrollingElement.scrollTop !== 0) {
-            window.scrollTo(0, 0);
+          // Container layouts (iPad/desktop): once no text input is
+          // focused, clear any leftover pan or document scroll so no empty
+          // gap remains above the UI (#389).  Never while a text input is
+          // focused (Safari pans to reveal the caret and will pan again on
+          // the next keystroke) and never on phones (#391).
+          if (isContainerLayout()) {
+            if (!isTextInput(document.activeElement)) {
+              if (window.visualViewport.offsetTop > 0 || document.scrollingElement.scrollTop !== 0) {
+                window.scrollTo(0, 0);
+              }
+            } else if (document.scrollingElement.scrollTop !== 0) {
+              // Keyboard open with the input focused: iPadOS may scroll
+              // the document behind the keyboard, pushing the fixed-height
+              // UI up and leaving a gap (#388).  Reset only the document
+              // scroll; the visual-viewport caret pan is left alone (#391).
+              document.scrollingElement.scrollTop = 0;
+            }
           }
+        };
+        // Coalesce bursts of resize/scroll events (one per keystroke or
+        // animation frame while the keyboard slides in) into a single
+        // update per frame, so our own writes cannot retrigger a cascade.
+        const raf = window.requestAnimationFrame
+          ? (fn) => window.requestAnimationFrame(fn)
+          : (fn) => setTimeout(fn, 16);
+        let frameScheduled = false;
+        const scheduleViewportUpdate = () => {
+          if (frameScheduled) return;
+          frameScheduled = true;
+          raf(() => {
+            frameScheduled = false;
+            updateViewport();
+          });
         };
         // iOS fires 'scroll' on visualViewport when the keyboard pushes
         // the viewport, not just 'resize', so listen to both.
-        window.visualViewport.addEventListener('resize', updateViewport);
-        window.visualViewport.addEventListener('scroll', updateViewport);
+        window.visualViewport.addEventListener('resize', scheduleViewportUpdate);
+        window.visualViewport.addEventListener('scroll', scheduleViewportUpdate);
         // Handle iPad rotation while keyboard is open — the viewport
         // dimensions change and we need to recalculate immediately.
         window.addEventListener('orientationchange', () => {
           // Small delay: iOS updates innerHeight after the event fires.
-          setTimeout(updateViewport, 100);
+          setTimeout(scheduleViewportUpdate, 100);
         });
         // iOS Safari sometimes delays the visualViewport resize event
         // after the keyboard closes.  Listening for blur on the document
         // catches when the user taps away from any input, ensuring we
         // call updateViewport promptly to reset the layout.
         document.addEventListener('blur', (e) => {
-          if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) {
+          if (isTextInput(e.target)) {
             // Small delay so iOS has time to close the keyboard and
             // update visualViewport dimensions before we read them.
-            setTimeout(updateViewport, 150);
+            setTimeout(scheduleViewportUpdate, 150);
           }
         }, true);
         updateViewport();
