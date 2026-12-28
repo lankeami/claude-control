@@ -27,13 +27,17 @@ Run:
 node repro/mobile-textarea-scroll/capture.mjs                 # regenerate captures
 node repro/mobile-textarea-scroll/capture.mjs --ref main --profile phone-keyboard
                                                               # capture the app as built from a git ref
-node --test repro/mobile-textarea-scroll/capture.test.mjs     # assert
+node --test repro/mobile-textarea-scroll/capture.test.mjs     # assert (writes nothing to the repo)
+UPDATE_CAPTURES=1 node --test repro/mobile-textarea-scroll/capture.test.mjs
+                                                              # assert and rewrite captures/ + evidence screenshots
 ```
 
 `--ref <git-ref>` builds the server (and its embedded web UI) from
 `git archive <ref> server` instead of the working tree, and writes to
 `captures/ref-<ref>/`. `--profile` (repeatable) limits the run to the named
-profiles. The test runs the phone-keyboard profile against `main` and asserts
+profiles. A ref starting with `-` is rejected. The test runs the phone-keyboard
+profile against `PRE_FIX_REF` (`68a4f9a`, the #389 commit: after the iPad fix,
+before the #391 fix; pinned so it keeps working once `main` has the fix) and asserts
 that the regression shows up there, so it proves the capture can detect the
 bug and not just that the fix is quiet.
 

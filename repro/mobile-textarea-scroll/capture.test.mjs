@@ -6,8 +6,10 @@
 // install, or the npx cache). Skips when Playwright cannot be found.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, statSync } from 'node:fs';
-import { runAll, summarize, loadPlaywright } from './capture.mjs';
+import { existsSync, statSync, readFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runAll, summarize, loadPlaywright, PRE_FIX_REF, assertSafeRef, defaultScreenshotDir } from './capture.mjs';
 
 let results = null;
 let mainResults = null;
@@ -15,10 +17,17 @@ let skip = false;
 
 before(async () => {
   if (!(await loadPlaywright())) { skip = true; return; }
-  results = await runAll({ write: true });
-  // Same capture against the app as it was on main (after #389, before the
-  // #391 fix): the phone profile must reproduce the regression.
-  mainResults = await runAll({ ref: 'main', profiles: ['phone-keyboard'] });
+  // Committed captures and evidence screenshots are only rewritten on
+  // request (UPDATE_CAPTURES=1); a plain test run must not dirty the tree.
+  const update = process.env.UPDATE_CAPTURES === '1';
+  results = await runAll({
+    write: update,
+    screenshotDir: update ? null : mkdtempSync(join(tmpdir(), 'cc-391-shots-')),
+  });
+  // Same capture against the app as it was before the #391 fix (pinned to
+  // the #389 commit, not the moving `main` branch, which contains the fix
+  // once this lands): the phone profile must reproduce the regression.
+  mainResults = await runAll({ ref: PRE_FIX_REF, profiles: ['phone-keyboard'] });
 }, { timeout: 360000 });
 
 const get = (name) => results.find((r) => r.profile === name);
@@ -129,3 +138,27 @@ for (const profile of ['desktop', 'phone-keyboard', 'tablet-portrait-keyboard', 
     assert.ok(statSync(r.screenshot).size > 1000, `${profile}: screenshot is empty`);
   });
 }
+
+// Review round 1 (#392): the pre-fix capture must use a pinned commit, not a
+// branch that will contain the fix after merge.
+test('pre-fix reference is a pinned commit, not a moving branch', () => {
+  assert.match(PRE_FIX_REF, /^[0-9a-f]{7,40}$/);
+  const src = readFileSync(new URL(import.meta.url), 'utf8');
+  assert.ok(!/ref:\s*'main'/.test(src), 'test must not build the pre-fix app from main');
+});
+
+// Review round 1 (#392): a test run must not overwrite committed evidence.
+test('screenshots only go to committed evidence when writing captures', () => {
+  assert.equal(defaultScreenshotDir({ write: false, ref: null }), null);
+  assert.match(defaultScreenshotDir({ write: true, ref: null }), /docs[\\/]evidence[\\/]issue-391$/);
+  assert.match(defaultScreenshotDir({ write: true, ref: 'abc1234' }), /ref-abc1234[\\/]screenshots$/);
+});
+
+// Review round 1 (#392): --ref is passed to `git archive`; a leading dash
+// would be parsed as an option.
+test('assertSafeRef rejects option-like and empty refs', () => {
+  assert.throws(() => assertSafeRef('--output=/tmp/x'));
+  assert.throws(() => assertSafeRef(''));
+  assert.doesNotThrow(() => assertSafeRef('main'));
+  assert.doesNotThrow(() => assertSafeRef(PRE_FIX_REF));
+});

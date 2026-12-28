@@ -38,6 +38,30 @@ export const PROFILES = [
 
 const TYPED = 'testing the textarea';
 
+// The app as it was after #389 and before the #391 fix. Pinned to a commit
+// (not `main`, which contains the fix once #392 merges) so the "pre-fix
+// reproduces the loop" check stays meaningful.
+export const PRE_FIX_REF = '68a4f9a';
+
+// `ref` is passed to `git archive`; refuse anything git would parse as an
+// option.
+export function assertSafeRef(ref) {
+  if (typeof ref !== 'string' || ref === '' || ref.startsWith('-')) {
+    throw new Error(`invalid git ref: ${JSON.stringify(ref)}`);
+  }
+  return ref;
+}
+
+const refDir = (ref) => join(here, 'captures', 'ref-' + ref.replace(/[^\w.-]/g, '_'));
+
+// Where screenshots go when the caller does not pick a directory: only a
+// capture that writes fixtures updates the committed evidence; working-tree
+// builds go to docs/evidence/issue-391, ref builds next to their captures.
+export function defaultScreenshotDir({ write, ref }) {
+  if (!write) return null;
+  return ref ? join(refDir(ref), 'screenshots') : join(repoRoot, 'docs', 'evidence', 'issue-391');
+}
+
 let pw = null;
 let launchOptions = {};
 
@@ -112,7 +136,7 @@ function buildServer(work, ref) {
   if (ref) {
     const src = join(work, 'src');
     mkdirSync(src);
-    const tar = execFileSync('git', ['-C', repoRoot, 'archive', ref, 'server'], { maxBuffer: 1 << 30 });
+    const tar = execFileSync('git', ['-C', repoRoot, 'archive', assertSafeRef(ref), 'server'], { maxBuffer: 1 << 30 });
     execFileSync('tar', ['-x', '-C', src], { input: tar });
     srcDir = join(src, 'server');
   }
@@ -274,27 +298,25 @@ export function summarize(result) {
   };
 }
 
-export async function runAll({ write = false, ref = null, profiles = null } = {}) {
+export async function runAll({ write = false, ref = null, profiles = null, screenshotDir = null } = {}) {
   const lib = await loadPlaywright();
   if (!lib) throw new Error('playwright not found (set PLAYWRIGHT_MODULE)');
   const selected = profiles ? PROFILES.filter((p) => profiles.includes(p.profile)) : PROFILES;
   if (selected.length === 0) throw new Error('no matching profiles: ' + profiles);
-  const server = await startServer({ ref });
-  const browser = await lib.chromium.launch(launchOptions);
+  const shotDir = screenshotDir || defaultScreenshotDir({ write, ref });
   const results = [];
-  // Screenshots of the working-tree build go to docs/evidence/issue-391;
-  // ref builds keep theirs next to their captures.
-  const screenshotDir = ref
-    ? join(here, 'captures', 'ref-' + ref.replace(/[^\w.-]/g, '_'), 'screenshots')
-    : join(repoRoot, 'docs', 'evidence', 'issue-391');
+  const server = await startServer({ ref });
+  let browser = null;
   try {
-    for (const p of selected) results.push(await captureProfile(browser, server, p, write ? screenshotDir : null));
+    // Launch inside the try so a failed launch still stops the server.
+    browser = await lib.chromium.launch(launchOptions);
+    for (const p of selected) results.push(await captureProfile(browser, server, p, shotDir));
   } finally {
-    await browser.close();
+    if (browser) await browser.close();
     server.stop();
   }
   if (write) {
-    const dir = ref ? join(here, 'captures', 'ref-' + ref.replace(/[^\w.-]/g, '_')) : join(here, 'captures');
+    const dir = ref ? refDir(ref) : join(here, 'captures');
     mkdirSync(dir, { recursive: true });
     for (const r of results) {
       const shot = r.screenshot ? relative(repoRoot, r.screenshot) : null;
