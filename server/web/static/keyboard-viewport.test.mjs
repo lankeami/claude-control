@@ -221,3 +221,58 @@ test('desktop: no keyboard, no scroll reset and no --app-height override', () =>
   assert.equal(b.stats.scrollToCalls.length, 0);
   assert.equal(b.root.style.props['--app-height'], undefined);
 });
+
+test('tablet: typing in a focused textarea does not call window.scrollTo(0, 0)', () => {
+  // iPad portrait, docked keyboard open, Safari panned to reveal the caret.
+  const b = makeBrowser({
+    innerWidth: 1024,
+    innerHeight: 1366,
+    vvHeight: 966,
+    vvOffsetTop: 0,
+    scrollTop: 0,
+    activeTag: 'TEXTAREA',
+  });
+  b.visualViewport.offsetTop = 120;
+  b.visualViewport.dispatch('scroll');
+  b.flushTimers();
+  assert.equal(b.stats.scrollToCalls.length, 0);
+  assert.equal(b.stats.maxDepth, 1);
+  assert.equal(b.root.style.props['--app-height'], '966px');
+});
+
+test('tablet: leftover pan is cleared once no text input is focused (#389 gap fix)', () => {
+  const b = makeBrowser({
+    innerWidth: 1024,
+    innerHeight: 1366,
+    vvHeight: 1366,
+    vvOffsetTop: 0,
+    scrollTop: 0,
+    activeTag: null,
+  });
+  b.visualViewport.offsetTop = 200;
+  b.visualViewport.dispatch('scroll');
+  b.flushTimers();
+  assert.equal(b.stats.scrollToCalls.length, 1);
+  assert.deepEqual(b.stats.scrollToCalls[0], [0, 0]);
+  assert.equal(b.stats.maxDepth, 1, 'the scroll event caused by scrollTo must not re-enter the handler');
+});
+
+test('phone: bursts of viewport events coalesce into one update per frame', () => {
+  const b = makeBrowser({
+    innerWidth: 390,
+    innerHeight: 844,
+    vvHeight: 844,
+    vvOffsetTop: 0,
+    scrollTop: 0,
+    activeTag: 'TEXTAREA',
+  });
+  b.visualViewport.height = 600;
+  b.visualViewport.dispatch('resize');
+  b.visualViewport.height = 508;
+  b.visualViewport.dispatch('resize');
+  b.visualViewport.dispatch('scroll');
+  // Nothing written until the frame runs, then only the latest value.
+  assert.equal(b.root.style.props['--app-height'], undefined);
+  b.flushTimers();
+  assert.equal(b.root.style.props['--app-height'], '508px');
+});

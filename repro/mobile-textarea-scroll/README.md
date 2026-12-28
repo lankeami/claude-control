@@ -18,8 +18,8 @@ the iPad keyboard fix in #389.
   transcript. Then, for each viewport profile, it focuses the textarea, types
   20 characters and writes `captures/<profile>.json` and
   `captures/summary.json`.
-- `capture.test.mjs`: checks that the capture reproduces the loop on the phone
-  keyboard profile and that desktop stays clean.
+- `capture.test.mjs`: checks that no keyboard profile (phone, tablet portrait,
+  tablet landscape) loops after the #391 fix and that desktop stays clean.
 
 Run:
 
@@ -41,7 +41,7 @@ Optional env vars: `PLAYWRIGHT_MODULE` (a path or URL to a playwright
 | tablet-portrait(-keyboard) | 1024x1366, iPad UA, touch | 400px |
 | tablet-landscape(-keyboard) | 1366x1024, iPad UA, touch | 420px |
 
-## What the capture shows (current `main`, app.js after #389)
+## What the capture showed before the fix (app.js after #389)
 
 | Profile | app scrollTo while typing | pan flips while typing | loop |
 |---|---|---|---|
@@ -50,6 +50,11 @@ Optional env vars: `PLAYWRIGHT_MODULE` (a path or URL to a playwright
 | phone-keyboard | 20 (one per keystroke) | 39 | **yes** |
 | tablet-portrait-keyboard | 20 | 39 | **yes** |
 | tablet-landscape-keyboard | 20 | 39 | **yes** |
+
+After the #391 fix every profile reports 0 / 0 / no (see
+`captures/summary.json`): `updateViewport` is coalesced per animation frame,
+never calls `scrollTo` while a text input is focused, and never calls it on
+phone layouts.
 
 The event sequence for each keystroke on `phone-keyboard`:
 

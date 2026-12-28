@@ -17,7 +17,7 @@
   "consoleErrors": [],
   "log": [
     {
-      "t": 66,
+      "t": 86,
       "type": "vv:resize",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -26,7 +26,7 @@
       "focused": "BODY"
     },
     {
-      "t": 91,
+      "t": 94,
       "type": "vv:resize",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -35,7 +35,7 @@
       "focused": "BODY"
     },
     {
-      "t": 134,
+      "t": 157,
       "type": "focus",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -45,7 +45,7 @@
       "target": "promptInput"
     },
     {
-      "t": 954,
+      "t": 963,
       "type": "mark:before-focus",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -54,7 +54,7 @@
       "focused": "TEXTAREA"
     },
     {
-      "t": 1295,
+      "t": 1318,
       "type": "mark:typing-start",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -63,7 +63,7 @@
       "focused": "TEXTAREA"
     },
     {
-      "t": 1301,
+      "t": 1327,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -73,7 +73,7 @@
       "len": 1
     },
     {
-      "t": 1346,
+      "t": 1372,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -83,7 +83,7 @@
       "len": 2
     },
     {
-      "t": 1390,
+      "t": 1417,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -93,7 +93,7 @@
       "len": 3
     },
     {
-      "t": 1433,
+      "t": 1462,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -103,7 +103,7 @@
       "len": 4
     },
     {
-      "t": 1476,
+      "t": 1508,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -113,7 +113,7 @@
       "len": 5
     },
     {
-      "t": 1520,
+      "t": 1553,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -123,7 +123,7 @@
       "len": 6
     },
     {
-      "t": 1564,
+      "t": 1600,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -133,7 +133,7 @@
       "len": 7
     },
     {
-      "t": 1607,
+      "t": 1646,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -143,7 +143,7 @@
       "len": 8
     },
     {
-      "t": 1651,
+      "t": 1691,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -153,7 +153,7 @@
       "len": 9
     },
     {
-      "t": 1697,
+      "t": 1738,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -163,7 +163,7 @@
       "len": 10
     },
     {
-      "t": 1742,
+      "t": 1783,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -173,7 +173,7 @@
       "len": 11
     },
     {
-      "t": 1787,
+      "t": 1829,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -183,7 +183,7 @@
       "len": 12
     },
     {
-      "t": 1831,
+      "t": 1875,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -193,7 +193,7 @@
       "len": 13
     },
     {
-      "t": 1877,
+      "t": 1920,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -203,7 +203,7 @@
       "len": 14
     },
     {
-      "t": 1920,
+      "t": 1965,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -213,7 +213,7 @@
       "len": 15
     },
     {
-      "t": 1964,
+      "t": 2011,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -223,7 +223,7 @@
       "len": 16
     },
     {
-      "t": 2006,
+      "t": 2057,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -233,7 +233,7 @@
       "len": 17
     },
     {
-      "t": 2049,
+      "t": 2102,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -243,7 +243,7 @@
       "len": 18
     },
     {
-      "t": 2093,
+      "t": 2148,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -253,7 +253,7 @@
       "len": 19
     },
     {
-      "t": 2138,
+      "t": 2192,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 844,
@@ -263,7 +263,7 @@
       "len": 20
     },
     {
-      "t": 2486,
+      "t": 2544,
       "type": "mark:typing-end",
       "scrollTop": 0,
       "vvHeight": 844,

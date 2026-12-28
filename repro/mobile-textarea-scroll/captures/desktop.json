@@ -17,7 +17,7 @@
   "consoleErrors": [],
   "log": [
     {
-      "t": 167,
+      "t": 179,
       "type": "focus",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -27,7 +27,7 @@
       "target": "promptInput"
     },
     {
-      "t": 984,
+      "t": 1001,
       "type": "mark:before-focus",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -36,7 +36,7 @@
       "focused": "TEXTAREA"
     },
     {
-      "t": 1327,
+      "t": 1343,
       "type": "mark:typing-start",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -45,7 +45,7 @@
       "focused": "TEXTAREA"
     },
     {
-      "t": 1335,
+      "t": 1352,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -55,7 +55,7 @@
       "len": 1
     },
     {
-      "t": 1380,
+      "t": 1397,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -65,7 +65,7 @@
       "len": 2
     },
     {
-      "t": 1424,
+      "t": 1442,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -75,7 +75,7 @@
       "len": 3
     },
     {
-      "t": 1469,
+      "t": 1488,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -85,7 +85,7 @@
       "len": 4
     },
     {
-      "t": 1516,
+      "t": 1533,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -95,7 +95,7 @@
       "len": 5
     },
     {
-      "t": 1560,
+      "t": 1577,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -105,7 +105,7 @@
       "len": 6
     },
     {
-      "t": 1604,
+      "t": 1625,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -115,7 +115,7 @@
       "len": 7
     },
     {
-      "t": 1649,
+      "t": 1671,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -125,7 +125,7 @@
       "len": 8
     },
     {
-      "t": 1694,
+      "t": 1717,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -135,7 +135,7 @@
       "len": 9
     },
     {
-      "t": 1739,
+      "t": 1764,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -145,7 +145,7 @@
       "len": 10
     },
     {
-      "t": 1783,
+      "t": 1813,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -155,7 +155,7 @@
       "len": 11
     },
     {
-      "t": 1829,
+      "t": 1858,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -165,7 +165,7 @@
       "len": 12
     },
     {
-      "t": 1873,
+      "t": 1903,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -175,7 +175,7 @@
       "len": 13
     },
     {
-      "t": 1917,
+      "t": 1949,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -185,7 +185,7 @@
       "len": 14
     },
     {
-      "t": 1962,
+      "t": 1993,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -195,7 +195,7 @@
       "len": 15
     },
     {
-      "t": 2006,
+      "t": 2039,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -205,7 +205,7 @@
       "len": 16
     },
     {
-      "t": 2051,
+      "t": 2085,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -215,7 +215,7 @@
       "len": 17
     },
     {
-      "t": 2096,
+      "t": 2130,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -225,7 +225,7 @@
       "len": 18
     },
     {
-      "t": 2140,
+      "t": 2175,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -235,7 +235,7 @@
       "len": 19
     },
     {
-      "t": 2185,
+      "t": 2222,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 900,
@@ -245,7 +245,7 @@
       "len": 20
     },
     {
-      "t": 2533,
+      "t": 2570,
       "type": "mark:typing-end",
       "scrollTop": 0,
       "vvHeight": 900,
