@@ -45,6 +45,7 @@ type MockManager struct {
 	TouchInteractiveCalls     int
 	OnEnsureInteractive       func(sessionID string, opts managed.InteractiveOpts) (*managed.InteractiveProc, error)
 	OnSendPrompt              func(sessionID, text string) error
+	OnSendKeys                func(sessionID, seq string) error
 	OnShutdownInteractive     func(sessionID string, timeout time.Duration) error
 }
 
@@ -190,6 +191,11 @@ func (m *MockManager) SentPromptsCopy() []string {
 func (m *MockManager) SendKeys(sessionID, seq string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.OnSendKeys != nil {
+		if err := m.OnSendKeys(sessionID, seq); err != nil {
+			return err
+		}
+	}
 	m.SentKeys = append(m.SentKeys, seq)
 	m.SentKeyTimes = append(m.SentKeyTimes, time.Now())
 	return nil

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"reflect"
 	"strings"
@@ -162,5 +163,49 @@ func TestQuestionRespond_MultiSelectRejected(t *testing.T) {
 	}
 	if keys := mock.SentKeysCopy(); len(keys) != 0 {
 		t.Errorf("no keys should be sent for a rejected payload, got %q", keys)
+	}
+}
+
+func TestQuestionRespond_OtherTextWithControlCharsRejected(t *testing.T) {
+	shrinkQuestionDelays(t)
+	url, id, mock := newQuestionTestSession(t)
+
+	for _, body := range []string{
+		`{"answers":[{"option_index":0,"option_count":2},{"option_index":-1,"option_count":2,"text":"a\rb"}]}`,
+		`{"answers":[{"option_index":0,"option_count":2},{"option_index":-1,"option_count":2,"text":"a\nb"}]}`,
+		`{"answers":[{"option_index":-1,"option_count":2,"text":"x\u001b[Ay"}]}`,
+		`{"option_index":-1,"option_count":2,"text":"x\ry"}`,
+	} {
+		resp := postQuestionRespond(t, url, id, body)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("body %s: status = %d, want 400", body, resp.StatusCode)
+		}
+	}
+	if keys := mock.SentKeysCopy(); len(keys) != 0 {
+		t.Errorf("no keys should be sent for a rejected payload, got %q", keys)
+	}
+}
+
+func TestQuestionRespond_MultiQuestionSendErrorStops(t *testing.T) {
+	shrinkQuestionDelays(t)
+	url, id, mock := newQuestionTestSession(t)
+	calls := 0
+	mock.OnSendKeys = func(_, _ string) error {
+		calls++
+		if calls == 3 {
+			return errors.New("pty closed")
+		}
+		return nil
+	}
+
+	resp := postQuestionRespond(t, url, id,
+		`{"answers":[{"option_index":1,"option_count":3},{"option_index":0,"option_count":2},{"option_index":0,"option_count":2}]}`)
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", resp.StatusCode)
+	}
+	// Q1's DOWN ENTER went through; the failing third key aborts the rest.
+	want := []string{keyDown, keyEnter}
+	if got := mock.SentKeysCopy(); !reflect.DeepEqual(got, want) {
+		t.Errorf("keys = %q, want %q", got, want)
 	}
 }

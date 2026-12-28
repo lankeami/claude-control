@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type questionAnswer struct {
@@ -18,6 +19,13 @@ type questionAnswer struct {
 	MultiSelect bool `json:"multi_select"`
 }
 
+// hasControlChars reports whether s contains a control character. Free text is
+// written to the PTY verbatim, so a \r or an escape sequence would act as a
+// keystroke and knock the dialog out of step with the remaining answers.
+func hasControlChars(s string) bool {
+	return strings.IndexFunc(s, unicode.IsControl) >= 0
+}
+
 func (a questionAnswer) isOther() bool {
 	return a.OptionIndex < 0 || a.OptionIndex >= a.OptionCount
 }
@@ -27,6 +35,9 @@ func (a questionAnswer) isOther() bool {
 // Enter we wait for it to switch to the next question, and after the last
 // one we wait for the "Review your answers" screen before pressing Enter on
 // its default "Submit answers" button. Vars so tests can shorten them.
+// questionKeyDelay is the pause after each keystroke sent to the dialog.
+const questionKeyDelay = 30 * time.Millisecond
+
 var (
 	questionAdvanceDelay = 400 * time.Millisecond
 	questionSubmitDelay  = 500 * time.Millisecond
@@ -66,6 +77,10 @@ func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(answers) > 1 && ans.isOther() && strings.TrimSpace(ans.Text) == "" {
 			http.Error(w, "an \"Other\" answer needs text", http.StatusBadRequest)
+			return
+		}
+		if hasControlChars(ans.Text) {
+			http.Error(w, "answer text must not contain control characters", http.StatusBadRequest)
 			return
 		}
 	}
@@ -111,14 +126,12 @@ func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 // keystrokes: arrowCount down-arrows followed by Enter. For "Other" mode,
 // it additionally types the free-text answer and submits.
 func (s *Server) sendQuestionKeys(sessionID string, arrowCount int, isOther bool, text string) error {
-	const keyDelay = 30 * time.Millisecond
-
 	// Navigate down to the target option
 	for i := 0; i < arrowCount; i++ {
 		if err := s.manager.SendKeys(sessionID, "\x1b[B"); err != nil {
 			return err
 		}
-		time.Sleep(keyDelay)
+		time.Sleep(questionKeyDelay)
 	}
 
 	// Confirm selection
@@ -132,7 +145,7 @@ func (s *Server) sendQuestionKeys(sessionID string, arrowCount int, isOther bool
 		if err := s.manager.SendKeys(sessionID, text); err != nil {
 			return err
 		}
-		time.Sleep(keyDelay)
+		time.Sleep(questionKeyDelay)
 		if err := s.manager.SendKeys(sessionID, "\r"); err != nil {
 			return err
 		}
@@ -148,13 +161,11 @@ func (s *Server) sendQuestionKeys(sessionID string, arrowCount int, isOther bool
 // presses Enter. After the last question the dialog shows a review screen whose
 // default button is "Submit answers", so one more Enter submits everything.
 func (s *Server) sendMultiQuestionKeys(sessionID string, answers []questionAnswer) error {
-	const keyDelay = 30 * time.Millisecond
-
 	send := func(seq string) error {
 		if err := s.manager.SendKeys(sessionID, seq); err != nil {
 			return err
 		}
-		time.Sleep(keyDelay)
+		time.Sleep(questionKeyDelay)
 		return nil
 	}
 
