@@ -2,6 +2,7 @@
 
 ## 2026-12-28
 
+- [772c204](https://github.com/lankeami/claude-control/commit/772c2046fe902d6ed07f081c95876430674c5f20) Enlarge desktop shortcut picker grid so it no longer scrolls (#399)
 - [3e35b80](https://github.com/lankeami/claude-control/commit/3e35b80314677048b4b22b4887a19327a2a59afc) Ignore stale caret snapshot for insert-mode shortcuts
   The remembered caret was a bare index captured on blur. When the prompt was cleared or refilled programmatically (send, voice, slash commands) without a blur, an insert tap reused the old index and split unrelated text mid-word. Store a { pos, text } snapshot and only honour it when the prompt text still matches; otherwise append to the end.
 - [60cdd57](https://github.com/lankeami/claude-control/commit/60cdd57f0083b2ad658c5125efa35e446856232d) Add insert-mode emoji shortcuts that fill the prompt without sending (#394)
