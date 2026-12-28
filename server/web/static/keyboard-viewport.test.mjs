@@ -276,3 +276,45 @@ test('phone: bursts of viewport events coalesce into one update per frame', () =
   b.flushTimers();
   assert.equal(b.root.style.props['--app-height'], '508px');
 });
+
+// Issue #388/#389 regression guard: the #391 fix must not undo the iPad gap
+// fix.  On a tablet (container layout) with the docked keyboard open and the
+// chat textarea focused, iPadOS can scroll the *document* (layout viewport)
+// behind the keyboard.  Because .dashboard is sized to --app-height and
+// overflow: hidden, any document scroll pushes the UI up and leaves an empty
+// gap below it.  That document scroll must still be reset even while the
+// textarea is focused -- only the visual-viewport caret pan (offsetTop) is
+// left alone, which the "tablet: typing in a focused textarea" test covers.
+function gapBelowUi(b) {
+  // Document coords: the UI occupies [0, appHeight]; the visible region is
+  // [scrollTop + offsetTop, scrollTop + offsetTop + vvHeight].
+  const appHeight = parseFloat(b.root.style.props['--app-height'] ?? String(b.window.innerHeight));
+  const visibleTop = b.document.scrollingElement.scrollTop + b.visualViewport.offsetTop;
+  const visibleBottom = visibleTop + b.visualViewport.height;
+  return Math.max(0, visibleTop) + Math.max(0, visibleBottom - appHeight);
+}
+
+for (const [name, geom] of [
+  ['portrait', { innerWidth: 1024, innerHeight: 1366, vvHeight: 966 }],
+  ['landscape', { innerWidth: 1366, innerHeight: 1024, vvHeight: 626 }],
+]) {
+  test(`tablet ${name}: keyboard open resets unwanted document scroll and leaves no gap (#388/#389)`, () => {
+    const b = makeBrowser({ ...geom, vvOffsetTop: 0, scrollTop: 0, activeTag: 'TEXTAREA' });
+
+    // iPadOS scrolls the document behind the keyboard after focus.
+    b.document.scrollingElement.scrollTop = 400;
+    b.visualViewport.dispatch('scroll');
+    b.flushTimers();
+
+    assert.equal(
+      b.document.scrollingElement.scrollTop,
+      0,
+      'document scroll on a tablet with the keyboard open must be reset, otherwise the UI is ' +
+      'pushed up behind the keyboard (#388)',
+    );
+    assert.equal(b.root.style.props['--app-height'], `${geom.vvHeight}px`);
+    assert.equal(gapBelowUi(b), 0, 'no empty gap may remain above or below the UI');
+    assert.ok(b.stats.scrollToCalls.length <= 1, `reset must happen once, not loop (${b.stats.scrollToCalls.length} calls)`);
+    assert.equal(b.stats.maxDepth, 1, 'the reset must not re-enter the viewport handler');
+  });
+}

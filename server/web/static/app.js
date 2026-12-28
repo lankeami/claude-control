@@ -390,9 +390,18 @@ document.addEventListener('alpine:init', () => {
             // gap remains above the UI (#389).  Never while a text input is
             // focused (Safari pans to reveal the caret and will pan again on
             // the next keystroke) and never on phones (#391).
-            if (isContainerLayout() && !isTextInput(document.activeElement) &&
-                (window.visualViewport.offsetTop > 0 || document.scrollingElement.scrollTop !== 0)) {
-              window.scrollTo(0, 0);
+            if (isContainerLayout()) {
+              if (!isTextInput(document.activeElement)) {
+                if (window.visualViewport.offsetTop > 0 || document.scrollingElement.scrollTop !== 0) {
+                  window.scrollTo(0, 0);
+                }
+              } else if (document.scrollingElement.scrollTop !== 0) {
+                // Keyboard open with the input focused: iPadOS may scroll
+                // the document behind the keyboard, pushing the fixed-height
+                // UI up and leaving a gap (#388).  Reset only the document
+                // scroll; the visual-viewport caret pan is left alone (#391).
+                document.scrollingElement.scrollTop = 0;
+              }
             }
           } finally {
             applying = false;
