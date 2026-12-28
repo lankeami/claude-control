@@ -7,6 +7,8 @@
 //   - visualViewport 'resize' and 'scroll' events (height, offsetTop, pageTop)
 //   - window 'scroll' events and document.scrollingElement.scrollTop samples
 //   - focus / blur / input on textareas
+//   - periodic 'sample' entries (scrollTop, visual viewport pan,
+//     document.activeElement) between __startSampling() and __stopSampling()
 //
 // Optionally (window.__kbModel set before load) it emulates the iOS/iPadOS
 // virtual keyboard, which desktop Chromium cannot produce on its own:
@@ -45,6 +47,19 @@
   window.__scrollLog = log;
   window.__scrollRec = rec;
 
+  // Periodic samples of scrollingElement.scrollTop, the visual viewport pan
+  // and document.activeElement, so oscillation and focus loss show up even
+  // when no event fires for them. Started/stopped by the capture driver.
+  let sampler = null;
+  window.__startSampling = (ms) => {
+    if (sampler) return;
+    sampler = setInterval(() => {
+      const ae = document.activeElement;
+      rec('sample', { activeElement: ae ? (ae.getAttribute('x-ref') || ae.tagName) : null });
+    }, ms || 20);
+  };
+  window.__stopSampling = () => { clearInterval(sampler); sampler = null; };
+
   // ---- optional keyboard model ---------------------------------------
   const model = window.__kbModel || null;
   const kb = { open: false, height: model ? model.height : 0, offsetTop: 0, panTarget: 0 };
@@ -63,7 +78,12 @@
       get: () => kb.offsetTop + se().scrollTop,
     });
   }
-  const fireVV = (type) => { if (vv) vv.dispatchEvent(new Event(type)); };
+  // Safari pans the visual viewport in the UI process and the page only
+  // hears about it (visualViewport 'scroll'/'resize') about a frame later, so
+  // the pan is on screen before any app handler can react. Dispatching the
+  // event synchronously would let a handler undo the pan before anything
+  // could observe it.
+  const fireVV = (type) => { if (vv) setTimeout(() => vv.dispatchEvent(new Event(type)), 16); };
   const setPan = (px, why) => {
     const next = Math.max(0, Math.min(kb.height, Math.round(px)));
     if (next === kb.offsetTop) return false;

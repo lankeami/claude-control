@@ -17,7 +17,7 @@
   "consoleErrors": [],
   "log": [
     {
-      "t": 146,
+      "t": 190,
       "type": "focus",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -27,7 +27,7 @@
       "target": "promptInput"
     },
     {
-      "t": 968,
+      "t": 1013,
       "type": "mark:before-focus",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -36,7 +36,357 @@
       "focused": "TEXTAREA"
     },
     {
-      "t": 1329,
+      "t": 1024,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1033,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1045,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1053,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1064,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1086,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1095,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1104,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1115,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1124,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1135,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1146,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1154,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1165,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1175,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1185,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1196,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1204,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1215,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1224,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1234,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1244,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1253,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1265,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1275,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1285,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1294,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1304,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1316,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1324,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1334,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1345,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1353,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1365,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1374,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1379,
       "type": "mark:typing-start",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -45,7 +395,17 @@
       "focused": "TEXTAREA"
     },
     {
-      "t": 1340,
+      "t": 1384,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1391,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -55,7 +415,47 @@
       "len": 1
     },
     {
-      "t": 1385,
+      "t": 1404,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1414,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1424,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1435,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1439,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -65,7 +465,37 @@
       "len": 2
     },
     {
-      "t": 1431,
+      "t": 1454,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1464,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1475,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1485,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -75,7 +505,57 @@
       "len": 3
     },
     {
-      "t": 1477,
+      "t": 1488,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1495,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1503,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1516,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1524,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1532,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -85,7 +565,57 @@
       "len": 4
     },
     {
-      "t": 1520,
+      "t": 1537,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1544,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1555,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1566,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1574,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1579,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -95,7 +625,57 @@
       "len": 5
     },
     {
-      "t": 1566,
+      "t": 1585,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1595,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1604,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1615,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1623,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1626,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -105,7 +685,47 @@
       "len": 6
     },
     {
-      "t": 1612,
+      "t": 1637,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1644,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1654,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1665,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1672,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -115,7 +735,47 @@
       "len": 7
     },
     {
-      "t": 1657,
+      "t": 1687,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1694,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1704,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1715,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1718,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -125,7 +785,57 @@
       "len": 8
     },
     {
-      "t": 1702,
+      "t": 1724,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1735,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1745,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1753,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1763,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1764,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -135,7 +845,47 @@
       "len": 9
     },
     {
-      "t": 1749,
+      "t": 1774,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1785,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1795,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1804,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1811,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -145,7 +895,57 @@
       "len": 10
     },
     {
-      "t": 1794,
+      "t": 1821,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1824,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1834,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1845,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1853,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1858,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -155,7 +955,57 @@
       "len": 11
     },
     {
-      "t": 1839,
+      "t": 1871,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1873,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1884,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1896,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1903,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1904,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -165,7 +1015,47 @@
       "len": 12
     },
     {
-      "t": 1885,
+      "t": 1920,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1924,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1934,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1946,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1951,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -175,7 +1065,57 @@
       "len": 13
     },
     {
-      "t": 1929,
+      "t": 1953,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1965,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1974,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1985,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1993,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 1995,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -185,7 +1125,47 @@
       "len": 14
     },
     {
-      "t": 1974,
+      "t": 2004,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2015,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2024,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2036,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2041,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -195,7 +1175,47 @@
       "len": 15
     },
     {
-      "t": 2017,
+      "t": 2054,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2064,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2074,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2084,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2087,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -205,7 +1225,37 @@
       "len": 16
     },
     {
-      "t": 2062,
+      "t": 2104,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2116,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2124,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2133,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -215,7 +1265,57 @@
       "len": 17
     },
     {
-      "t": 2108,
+      "t": 2137,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2145,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2154,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2165,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2174,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2180,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -225,7 +1325,57 @@
       "len": 18
     },
     {
-      "t": 2154,
+      "t": 2187,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2194,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2204,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2216,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2225,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2227,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -235,7 +1385,47 @@
       "len": 19
     },
     {
-      "t": 2199,
+      "t": 2237,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2245,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2254,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2265,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2272,
       "type": "input",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -245,7 +1435,347 @@
       "len": 20
     },
     {
-      "t": 2547,
+      "t": 2286,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2294,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2304,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2315,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2324,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2335,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2346,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2353,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2364,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2374,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2385,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2394,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2403,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2414,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2424,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2434,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2445,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2453,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2464,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2474,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2485,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2496,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2503,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2516,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2524,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2535,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2544,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2555,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2566,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2575,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2584,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2594,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2604,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2614,
+      "type": "sample",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "activeElement": "promptInput"
+    },
+    {
+      "t": 2621,
       "type": "mark:typing-end",
       "scrollTop": 0,
       "vvHeight": 1366,
@@ -262,6 +1792,9 @@
     "appScrollToDuringTyping": 0,
     "vvEventsDuringTyping": 0,
     "panFlipsDuringTyping": 0,
+    "samplesDuringTyping": 118,
+    "sampleOscillations": 0,
+    "focusLostSamples": 0,
     "loopDetected": false
   }
 }

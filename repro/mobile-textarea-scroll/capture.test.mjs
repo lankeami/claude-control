@@ -9,12 +9,16 @@ import assert from 'node:assert/strict';
 import { runAll, summarize, loadPlaywright } from './capture.mjs';
 
 let results = null;
+let mainResults = null;
 let skip = false;
 
 before(async () => {
   if (!(await loadPlaywright())) { skip = true; return; }
   results = await runAll({ write: true });
-}, { timeout: 240000 });
+  // Same capture against the app as it was on main (after #389, before the
+  // #391 fix): the phone profile must reproduce the regression.
+  mainResults = await runAll({ ref: 'main', profiles: ['phone-keyboard'] });
+}, { timeout: 360000 });
 
 const get = (name) => results.find((r) => r.profile === name);
 
@@ -55,4 +59,36 @@ test('every viewport profile produced a capture with the event log', (t) => {
     assert.ok(Array.isArray(r.log) && r.log.length > 0, `${r.profile} log is empty`);
     assert.ok(r.log.some((e) => e.type === 'focus'), `${r.profile} never focused the textarea`);
   }
+});
+
+test('every capture samples scrollTop and activeElement while typing', (t) => {
+  if (skip) return t.skip('playwright not available');
+  for (const r of results) {
+    const s = summarize(r);
+    assert.ok(s.samplesDuringTyping >= 20,
+      `${r.profile}: expected >= 20 samples while typing, got ${s.samplesDuringTyping}`);
+    const sample = r.log.find((e) => e.type === 'sample');
+    assert.equal(typeof sample.scrollTop, 'number');
+    assert.ok('activeElement' in sample, `${r.profile}: sample lacks activeElement`);
+  }
+});
+
+test('after the fix, no profile oscillates or loses focus in the samples', (t) => {
+  if (skip) return t.skip('playwright not available');
+  for (const r of results) {
+    const s = summarize(r);
+    assert.ok(s.sampleOscillations < 3, `${r.profile}: ${s.sampleOscillations} oscillations`);
+    assert.equal(s.focusLostSamples, 0, `${r.profile}: focus lost in ${s.focusLostSamples} samples`);
+  }
+});
+
+test('main (pre-fix) reproduces the phone oscillation', (t) => {
+  if (skip) return t.skip('playwright not available');
+  assert.equal(mainResults.length, 1);
+  const s = summarize(mainResults[0]);
+  assert.equal(s.profile, 'phone-keyboard');
+  assert.ok(s.samplesDuringTyping >= 20);
+  assert.ok(s.sampleOscillations >= 3,
+    `expected scroll position to oscillate on main, got ${s.sampleOscillations} flips`);
+  assert.equal(s.loopDetected, true);
 });

@@ -25,8 +25,28 @@ Run:
 
 ```bash
 node repro/mobile-textarea-scroll/capture.mjs                 # regenerate captures
+node repro/mobile-textarea-scroll/capture.mjs --ref main --profile phone-keyboard
+                                                              # capture the app as built from a git ref
 node --test repro/mobile-textarea-scroll/capture.test.mjs     # assert
 ```
+
+`--ref <git-ref>` builds the server (and its embedded web UI) from
+`git archive <ref> server` instead of the working tree, and writes to
+`captures/ref-<ref>/`. `--profile` (repeatable) limits the run to the named
+profiles. The test runs the phone-keyboard profile against `main` and asserts
+that the regression shows up there, so it proves the capture can detect the
+bug and not just that the fix is quiet.
+
+## Samples
+
+From the tap until typing ends, `instrument.js` records a `sample` entry every
+10 ms with `scrollingElement.scrollTop`, the visual viewport pan
+(`vvOffsetTop`) and `document.activeElement` (its `x-ref`, or tag name). The
+summary derives two more numbers from them:
+
+- `sampleOscillations`: how many times the visible position (document scroll
+  plus visual viewport pan) flipped between "at rest" and "moved" while typing
+- `focusLostSamples`: samples where the textarea was not the active element
 
 Optional env vars: `PLAYWRIGHT_MODULE` (a path or URL to a playwright
 `index.mjs`), `PLAYWRIGHT_CHROMIUM` (a browser executable), `CC_SERVER_BIN`
@@ -43,13 +63,17 @@ Optional env vars: `PLAYWRIGHT_MODULE` (a path or URL to a playwright
 
 ## What the capture showed before the fix (app.js after #389)
 
-| Profile | app scrollTo while typing | pan flips while typing | loop |
-|---|---|---|---|
-| desktop | 0 | 0 | no |
-| phone (no keyboard) | 0 | 0 | no |
-| phone-keyboard | 20 (one per keystroke) | 39 | **yes** |
-| tablet-portrait-keyboard | 20 | 39 | **yes** |
-| tablet-landscape-keyboard | 20 | 39 | **yes** |
+| Profile | app scrollTo while typing | pan flips while typing | sample oscillations | loop |
+|---|---|---|---|---|
+| desktop | 0 | 0 | 0 | no |
+| phone (no keyboard) | 0 | 0 | 0 | no |
+| phone-keyboard | 20 (one per keystroke) | 39 | 40 | **yes** |
+| tablet-portrait-keyboard | 20 | 39 | 39 | **yes** |
+| tablet-landscape-keyboard | 20 | 39 | 40 | **yes** |
+
+Source: `captures/ref-main/summary.json`. The emulated keyboard never takes
+focus away, so `focusLostSamples` is 0 even on main. On a device the flicker
+users see comes from the oscillating pan, not from a real blur.
 
 After the #391 fix every profile reports 0 / 0 / no (see
 `captures/summary.json`): `updateViewport` is coalesced per animation frame,
@@ -80,8 +104,11 @@ Headless Chromium has no virtual keyboard. The keyboard model in
 show the caret when the input gets focus, resets that pan on
 `scrollTo(0, 0)`, and re-applies the pan on the next keystroke. app.js runs
 unmodified, so the `scrollTo` calls in the capture really come from the app
-(their stacks point at `app.js:376`). The pan amounts and timing are
-approximations. To confirm on a real iPhone or iPad, record the same log with
+(their stacks point at `app.js:376`). The model delivers `visualViewport` events
+16 ms after it changes the pan, as Safari does when the UI process scrolls
+and then tells the page. If they were dispatched synchronously, an app
+handler could undo the pan before any sample saw it. The pan amounts and
+timing are approximations. To confirm on a real iPhone or iPad, record the same log with
 `instrument.js` through Safari Web Inspector, leaving `window.__kbModel` unset.
 
 Selecting a session auto-focuses the textarea. On the keyboard profiles the

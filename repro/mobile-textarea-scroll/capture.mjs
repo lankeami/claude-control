@@ -104,12 +104,25 @@ function fakeTranscript(path) {
   writeFileSync(path, lines.join('\n') + '\n');
 }
 
-async function startServer() {
-  const work = mkdtempSync(join(tmpdir(), 'cc-391-'));
-  const bin = process.env.CC_SERVER_BIN || join(work, 'cc-server');
-  if (!process.env.CC_SERVER_BIN) {
-    execFileSync('go', ['build', '-o', bin, '.'], { cwd: join(repoRoot, 'server'), stdio: 'inherit' });
+// With `ref`, the server (and its embedded web UI) is built from that git
+// ref instead of the working tree, e.g. ref 'main' to capture the pre-fix app.
+function buildServer(work, ref) {
+  const bin = join(work, 'cc-server');
+  let srcDir = join(repoRoot, 'server');
+  if (ref) {
+    const src = join(work, 'src');
+    mkdirSync(src);
+    const tar = execFileSync('git', ['-C', repoRoot, 'archive', ref, 'server'], { maxBuffer: 1 << 30 });
+    execFileSync('tar', ['-x', '-C', src], { input: tar });
+    srcDir = join(src, 'server');
   }
+  execFileSync('go', ['build', '-o', bin, '.'], { cwd: srcDir, stdio: 'inherit' });
+  return bin;
+}
+
+async function startServer({ ref } = {}) {
+  const work = mkdtempSync(join(tmpdir(), 'cc-391-'));
+  const bin = (!ref && process.env.CC_SERVER_BIN) || buildServer(work, ref);
   const home = join(work, 'home');
   const dbDir = join(work, 'db');
   mkdirSync(home); mkdirSync(dbDir);
@@ -172,13 +185,13 @@ async function captureProfile(browser, server, p) {
       textareaBottom: Math.round(r.bottom),
     };
   });
-  await page.evaluate(() => window.__scrollRec('mark:before-focus'));
+  await page.evaluate(() => { window.__scrollRec('mark:before-focus'); window.__startSampling(10); });
   if (p.context.hasTouch) await ta.tap(); else await ta.click();
   await page.waitForTimeout(300);
   await page.evaluate(() => window.__scrollRec('mark:typing-start'));
   await ta.pressSequentially(TYPED, { delay: 40 });
   await page.waitForTimeout(300);
-  await page.evaluate(() => window.__scrollRec('mark:typing-end'));
+  await page.evaluate(() => { window.__stopSampling(); window.__scrollRec('mark:typing-end'); });
   const log = await page.evaluate(() => window.__scrollLog.slice());
   const focusedAtEnd = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('x-ref'));
   await ctx.close();
@@ -201,6 +214,17 @@ export function summarize(result) {
     if (prev !== null && panned !== prev) panFlipsDuringTyping++;
     prev = panned;
   }
+  // Sample-based view: does the visible position (document scroll plus the
+  // visual viewport pan) flip between "at rest" and "moved", and does the
+  // textarea lose focus at any sampled moment?
+  const samples = typing.filter((e) => e.type === 'sample');
+  let sampleOscillations = 0;
+  let prevMoved = null;
+  for (const e of samples) {
+    const moved = (e.scrollTop || 0) + (e.vvOffsetTop || 0) > 0;
+    if (prevMoved !== null && moved !== prevMoved) sampleOscillations++;
+    prevMoved = moved;
+  }
   return {
     profile: result.profile,
     focusedTextarea: log.some((e) => e.type === 'focus'),
@@ -209,24 +233,29 @@ export function summarize(result) {
     appScrollToDuringTyping,
     vvEventsDuringTyping: typing.filter((e) => e.type.startsWith('vv:')).length,
     panFlipsDuringTyping,
+    samplesDuringTyping: samples.length,
+    sampleOscillations,
+    focusLostSamples: samples.filter((e) => e.activeElement !== 'promptInput').length,
     loopDetected: appScrollToDuringTyping >= 3 && panFlipsDuringTyping >= 3,
   };
 }
 
-export async function runAll({ write = false } = {}) {
+export async function runAll({ write = false, ref = null, profiles = null } = {}) {
   const lib = await loadPlaywright();
   if (!lib) throw new Error('playwright not found (set PLAYWRIGHT_MODULE)');
-  const server = await startServer();
+  const selected = profiles ? PROFILES.filter((p) => profiles.includes(p.profile)) : PROFILES;
+  if (selected.length === 0) throw new Error('no matching profiles: ' + profiles);
+  const server = await startServer({ ref });
   const browser = await lib.chromium.launch(launchOptions);
   const results = [];
   try {
-    for (const p of PROFILES) results.push(await captureProfile(browser, server, p));
+    for (const p of selected) results.push(await captureProfile(browser, server, p));
   } finally {
     await browser.close();
     server.stop();
   }
   if (write) {
-    const dir = join(here, 'captures');
+    const dir = ref ? join(here, 'captures', 'ref-' + ref.replace(/[^\w.-]/g, '_')) : join(here, 'captures');
     mkdirSync(dir, { recursive: true });
     for (const r of results) {
       writeFileSync(join(dir, `${r.profile}.json`), JSON.stringify({ ...r, summary: summarize(r) }, null, 2) + '\n');
@@ -237,6 +266,11 @@ export async function runAll({ write = false } = {}) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const results = await runAll({ write: true });
+  // node capture.mjs [--ref <git-ref>] [--profile <name>]...
+  const args = process.argv.slice(2);
+  const opt = (name) => args.flatMap((a, i) => (a === name ? [args[i + 1]] : []));
+  const ref = opt('--ref')[0] || null;
+  const profiles = opt('--profile');
+  const results = await runAll({ write: true, ref, profiles: profiles.length ? profiles : null });
   console.table(results.map(summarize));
 }
