@@ -2837,6 +2837,14 @@ body {
   background: rgba(34, 197, 94, 0.25);
 }
 
+.shortcut-picker-item--insert {
+  border: 2px solid rgba(59, 130, 246, 0.8);
+  background: none;
+}
+.shortcut-picker-item--insert:hover {
+  background: rgba(59, 130, 246, 0.12);
+}
+
 /* Shortcut picker backdrop — hidden on desktop */
 .shortcut-picker-backdrop {
   display: none;

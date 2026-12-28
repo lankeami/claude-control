@@ -29,6 +29,7 @@
   <script type="module" src="/bubble-time.js"></script>
   <script type="module" src="/jump-to-bottom.js"></script>
   <script type="module" src="/input-routing.js"></script>
+  <script type="module" src="/shortcut-insert.js"></script>
   <script type="module" src="/session-conflict.js"></script>
   <script type="module" src="/agent-tracker.js"></script>
   <script type="module" src="/question-dedup.js"></script>
@@ -953,7 +954,7 @@
                          :class="{ 'shell-input': shellMode }"
                          @keydown="handleSlashKeydown($event)"
                          @input="$el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 150) + 'px'; onSlashInput()"
-                         @blur="setTimeout(() => showSlashMenu = false, 150)"
+                         @blur="promptCaret = { pos: $el.selectionStart, text: $el.value }; setTimeout(() => showSlashMenu = false, 150)"
                          :disabled="inputSending"></textarea>
                 </div>
                 <button class="btn btn-primary btn-sm" :disabled="(!inputText.trim() && !pendingImages.length) || inputSending"
@@ -977,8 +978,8 @@
                     </template>
                     <template x-for="(sc, idx) in shortcuts" :key="idx">
                       <button class="shortcut-picker-item" @click="sendShortcut(sc.value, sc.mode)"
-                              :class="{ 'shortcut-picker-item--shell': sc.mode === 'shell' }"
-                              :title="sc.mode === 'shell' ? '$ ' + sc.value : sc.value">
+                              :class="{ 'shortcut-picker-item--shell': sc.mode === 'shell', 'shortcut-picker-item--insert': sc.mode === 'insert' }"
+                              :title="sc.mode === 'shell' ? '$ ' + sc.value : (sc.mode === 'insert' ? '✎ ' + sc.value : sc.value)">
                         <span class="shortcut-picker-key" x-text="sc.key"></span>
                       </button>
                     </template>
@@ -2805,6 +2806,7 @@
                         style="width:80px; flex-shrink:0;" title="Shortcut mode">
                   <option value="normal">Normal</option>
                   <option value="shell">Shell $</option>
+                  <option value="insert">Insert ✎</option>
                 </select>
                 <button @click="settingsForm.shortcuts.splice(idx, 1)" class="btn btn-sm"
                         style="padding:4px 8px; flex-shrink:0; color:var(--red);" title="Remove shortcut">&times;</button>

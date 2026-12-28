@@ -359,6 +359,45 @@ func TestGetSettings_IncludesShortcuts(t *testing.T) {
 	}
 }
 
+func TestSettings_ShortcutInsertModeRoundTrip(t *testing.T) {
+	ts, _, _, _ := newTestServerWithManager(t)
+
+	body := `{"port":"8080","shortcuts":[{"key":"✎","value":"please review","mode":"insert"},{"key":"$","value":"ls","mode":"shell"},{"key":"N","value":"hi","mode":"normal"}]}`
+	req, _ := http.NewRequest("PUT", ts.URL+"/api/settings", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer test-key")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+
+	getResp, err := http.DefaultClient.Do(authReq("GET", ts.URL+"/api/settings", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer getResp.Body.Close()
+	var result settingsPayload
+	if err := json.NewDecoder(getResp.Body).Decode(&result); err != nil {
+		t.Fatalf("decode error: %v", err)
+	}
+	if len(result.Shortcuts) != 3 {
+		t.Fatalf("expected 3 shortcuts, got %d", len(result.Shortcuts))
+	}
+	wantModes := []string{"insert", "shell", "normal"}
+	for i, want := range wantModes {
+		if result.Shortcuts[i].Mode != want {
+			t.Errorf("shortcut %d: expected mode %q, got %q", i, want, result.Shortcuts[i].Mode)
+		}
+	}
+	if result.Shortcuts[0].Value != "please review" {
+		t.Errorf("unexpected insert shortcut value: %q", result.Shortcuts[0].Value)
+	}
+}
+
 func TestGetSettings_NoShortcutsFile_ReturnsEmptyArray(t *testing.T) {
 	ts, _, _, _ := newTestServerWithManager(t)
 
