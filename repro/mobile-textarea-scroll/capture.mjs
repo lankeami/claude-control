@@ -64,6 +64,7 @@ export function defaultScreenshotDir({ write, ref }) {
 
 let pw = null;
 let launchOptions = {};
+export const getLaunchOptions = () => launchOptions;
 
 // The Playwright package version and the browsers in ms-playwright/ often
 // drift apart; try the bundled browser, then any installed headless shell,
@@ -144,7 +145,7 @@ function buildServer(work, ref) {
   return bin;
 }
 
-async function startServer({ ref } = {}) {
+export async function startServer({ ref } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'cc-391-'));
   const bin = (!ref && process.env.CC_SERVER_BIN) || buildServer(work, ref);
   const home = join(work, 'home');
