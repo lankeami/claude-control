@@ -2783,8 +2783,11 @@ body {
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(0,0,0,0.15);
-  max-width: 400px;
-  max-height: 320px;
+  /* Wide + tall enough that a full shortcut set fits without scrolling (#399).
+     The popup's containing block is the tiny button wrapper, so the width must
+     be explicit; it is bounded by the viewport minus the sidebar. */
+  width: min(720px, calc(100vw - var(--sidebar-width, 260px) - 48px));
+  max-height: min(70vh, 640px);
   overflow-y: auto;
   z-index: 50;
   padding: 8px;
@@ -2868,6 +2871,7 @@ body {
     left: 0;
     right: 0;
     top: auto;
+    width: auto;
     max-width: 100%;
     max-height: 45vh;
     border-radius: 16px 16px 0 0;
