@@ -1,0 +1,267 @@
+{
+  "profile": "tablet-landscape",
+  "viewport": {
+    "width": 1366,
+    "height": 1024
+  },
+  "keyboardModel": null,
+  "layoutBeforeTap": {
+    "innerHeight": 1024,
+    "scrollHeight": 1024,
+    "clientHeight": 1024,
+    "documentScrollable": false,
+    "htmlOverflow": "visible",
+    "textareaBottom": 986
+  },
+  "focusedAtEnd": "promptInput",
+  "consoleErrors": [],
+  "log": [
+    {
+      "t": 168,
+      "type": "focus",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "target": "promptInput"
+    },
+    {
+      "t": 965,
+      "type": "mark:before-focus",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1326,
+      "type": "mark:typing-start",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1332,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 1
+    },
+    {
+      "t": 1378,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 2
+    },
+    {
+      "t": 1422,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 3
+    },
+    {
+      "t": 1468,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 4
+    },
+    {
+      "t": 1512,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 5
+    },
+    {
+      "t": 1556,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 6
+    },
+    {
+      "t": 1602,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 7
+    },
+    {
+      "t": 1647,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 8
+    },
+    {
+      "t": 1691,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 9
+    },
+    {
+      "t": 1737,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 10
+    },
+    {
+      "t": 1783,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 11
+    },
+    {
+      "t": 1828,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 12
+    },
+    {
+      "t": 1873,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 13
+    },
+    {
+      "t": 1919,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 14
+    },
+    {
+      "t": 1965,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 15
+    },
+    {
+      "t": 2008,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 16
+    },
+    {
+      "t": 2052,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 17
+    },
+    {
+      "t": 2097,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 18
+    },
+    {
+      "t": 2141,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 19
+    },
+    {
+      "t": 2185,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "len": 20
+    },
+    {
+      "t": 2533,
+      "type": "mark:typing-end",
+      "scrollTop": 0,
+      "vvHeight": 1024,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA"
+    }
+  ],
+  "summary": {
+    "profile": "tablet-landscape",
+    "focusedTextarea": true,
+    "focusedAtEnd": true,
+    "appScrollToTotal": 0,
+    "appScrollToDuringTyping": 0,
+    "vvEventsDuringTyping": 0,
+    "panFlipsDuringTyping": 0,
+    "loopDetected": false
+  }
+}

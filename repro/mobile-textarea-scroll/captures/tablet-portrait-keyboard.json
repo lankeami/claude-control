@@ -1,0 +1,1381 @@
+{
+  "profile": "tablet-portrait-keyboard",
+  "viewport": {
+    "width": 1024,
+    "height": 1366
+  },
+  "keyboardModel": {
+    "height": 400
+  },
+  "layoutBeforeTap": {
+    "innerHeight": 1366,
+    "scrollHeight": 1366,
+    "clientHeight": 1366,
+    "documentScrollable": false,
+    "htmlOverflow": "visible",
+    "textareaBottom": 928
+  },
+  "focusedAtEnd": "promptInput",
+  "consoleErrors": [],
+  "log": [
+    {
+      "t": 157,
+      "type": "focus",
+      "scrollTop": 0,
+      "vvHeight": 1366,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "target": "promptInput"
+    },
+    {
+      "t": 157,
+      "type": "kb-open",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "height": 400,
+      "panTarget": 370
+    },
+    {
+      "t": 157,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": null,
+      "focused": "TEXTAREA",
+      "why": "reveal caret on focus",
+      "offsetTop": 370
+    },
+    {
+      "t": 157,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": null,
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 157,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 158,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 158,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 158,
+      "type": "vv:resize",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 977,
+      "type": "mark:before-focus",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1323,
+      "type": "mark:typing-start",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1329,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 1
+    },
+    {
+      "t": 1329,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1329,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1329,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1330,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1330,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1376,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 2
+    },
+    {
+      "t": 1376,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1376,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1376,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1377,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1377,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1422,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 3
+    },
+    {
+      "t": 1422,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1422,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1422,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1423,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1423,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1469,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 4
+    },
+    {
+      "t": 1469,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1469,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1469,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1470,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1470,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1514,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 5
+    },
+    {
+      "t": 1514,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1514,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1514,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1515,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1515,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1558,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 6
+    },
+    {
+      "t": 1558,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1558,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1558,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1559,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1559,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1604,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 7
+    },
+    {
+      "t": 1604,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1604,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1604,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1606,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1606,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1651,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 8
+    },
+    {
+      "t": 1651,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1651,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1651,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1652,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1652,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1697,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 9
+    },
+    {
+      "t": 1697,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1697,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1697,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1698,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1698,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1744,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 10
+    },
+    {
+      "t": 1744,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1744,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1745,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1746,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1746,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1790,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 11
+    },
+    {
+      "t": 1790,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1790,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1790,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1792,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1792,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1837,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 12
+    },
+    {
+      "t": 1837,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1837,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1837,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1838,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1838,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1884,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 13
+    },
+    {
+      "t": 1884,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1884,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1884,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1885,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1885,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1929,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 14
+    },
+    {
+      "t": 1929,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1929,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1929,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1931,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1931,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1976,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 15
+    },
+    {
+      "t": 1976,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 1976,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 1976,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 1978,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 1978,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2022,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 16
+    },
+    {
+      "t": 2022,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 2022,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2022,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 2024,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 2024,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2068,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 17
+    },
+    {
+      "t": 2068,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 2068,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2068,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 2069,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 2069,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2114,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 18
+    },
+    {
+      "t": 2114,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 2114,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2114,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 2116,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 2116,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2161,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 19
+    },
+    {
+      "t": 2161,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 2161,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2161,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 2162,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 2162,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2206,
+      "type": "input",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "len": 20
+    },
+    {
+      "t": 2206,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "re-reveal caret on keystroke",
+      "offsetTop": 370
+    },
+    {
+      "t": 2206,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2206,
+      "type": "call:scrollTo",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 370,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "x": 0,
+      "y": 0,
+      "caller": "at VisualViewport.updateViewport (http://127.0.0.1:57949/app.js:376:20) | at fireVV (<anonymous>:67:41) | at setPan (<anonymous>:73:5)"
+    },
+    {
+      "t": 2207,
+      "type": "kb-pan",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA",
+      "why": "scrollTo(0,0) resets visual viewport pan",
+      "offsetTop": 0
+    },
+    {
+      "t": 2207,
+      "type": "vv:scroll",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    },
+    {
+      "t": 2556,
+      "type": "mark:typing-end",
+      "scrollTop": 0,
+      "vvHeight": 966,
+      "vvOffsetTop": 0,
+      "appHeight": "966px",
+      "focused": "TEXTAREA"
+    }
+  ],
+  "summary": {
+    "profile": "tablet-portrait-keyboard",
+    "focusedTextarea": true,
+    "focusedAtEnd": true,
+    "appScrollToTotal": 21,
+    "appScrollToDuringTyping": 20,
+    "vvEventsDuringTyping": 40,
+    "panFlipsDuringTyping": 39,
+    "loopDetected": true
+  }
+}

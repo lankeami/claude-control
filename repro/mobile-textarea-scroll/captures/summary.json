@@ -1,0 +1,72 @@
+[
+  {
+    "profile": "desktop",
+    "focusedTextarea": true,
+    "focusedAtEnd": true,
+    "appScrollToTotal": 0,
+    "appScrollToDuringTyping": 0,
+    "vvEventsDuringTyping": 0,
+    "panFlipsDuringTyping": 0,
+    "loopDetected": false
+  },
+  {
+    "profile": "phone",
+    "focusedTextarea": true,
+    "focusedAtEnd": true,
+    "appScrollToTotal": 0,
+    "appScrollToDuringTyping": 0,
+    "vvEventsDuringTyping": 0,
+    "panFlipsDuringTyping": 0,
+    "loopDetected": false
+  },
+  {
+    "profile": "phone-keyboard",
+    "focusedTextarea": true,
+    "focusedAtEnd": true,
+    "appScrollToTotal": 21,
+    "appScrollToDuringTyping": 20,
+    "vvEventsDuringTyping": 40,
+    "panFlipsDuringTyping": 39,
+    "loopDetected": true
+  },
+  {
+    "profile": "tablet-portrait",
+    "focusedTextarea": true,
+    "focusedAtEnd": true,
+    "appScrollToTotal": 0,
+    "appScrollToDuringTyping": 0,
+    "vvEventsDuringTyping": 0,
+    "panFlipsDuringTyping": 0,
+    "loopDetected": false
+  },
+  {
+    "profile": "tablet-portrait-keyboard",
+    "focusedTextarea": true,
+    "focusedAtEnd": true,
+    "appScrollToTotal": 21,
+    "appScrollToDuringTyping": 20,
+    "vvEventsDuringTyping": 40,
+    "panFlipsDuringTyping": 39,
+    "loopDetected": true
+  },
+  {
+    "profile": "tablet-landscape",
+    "focusedTextarea": true,
+    "focusedAtEnd": true,
+    "appScrollToTotal": 0,
+    "appScrollToDuringTyping": 0,
+    "vvEventsDuringTyping": 0,
+    "panFlipsDuringTyping": 0,
+    "loopDetected": false
+  },
+  {
+    "profile": "tablet-landscape-keyboard",
+    "focusedTextarea": true,
+    "focusedAtEnd": true,
+    "appScrollToTotal": 21,
+    "appScrollToDuringTyping": 20,
+    "vvEventsDuringTyping": 40,
+    "panFlipsDuringTyping": 39,
+    "loopDetected": true
+  }
+]
