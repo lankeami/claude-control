@@ -2816,14 +2816,16 @@ body {
   cursor: pointer;
   color: var(--text);
   font-size: 20px;
-  transition: background 0.1s, transform 0.1s;
+  transition: background 0.1s;
 }
 .shortcut-picker-item:hover {
   background: var(--bg-secondary);
 }
+/* No :active shrink on desktop (#399): scaling the pressed tile pulled it out
+   from under a pointer near its edge, so mouseup landed on the popup, the click
+   was retargeted there and the shortcut needed a second click. */
 .shortcut-picker-item:active {
   background: var(--bg-tertiary, #d1d5db);
-  transform: scale(0.95);
 }
 .shortcut-picker-key {
   font-weight: 600;
@@ -2909,6 +2911,14 @@ body {
     grid-column: 1 / -1;
     padding: 24px;
     font-size: 14px;
+  }
+}
+
+/* A narrow desktop window matches the mobile block above; keep tiles still
+   under a mouse/trackpad there too (#399). Touch keeps the press feedback. */
+@media (pointer: fine) {
+  .shortcut-picker-item:active {
+    transform: none;
   }
 }
 

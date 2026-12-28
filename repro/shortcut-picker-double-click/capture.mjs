@@ -74,7 +74,10 @@ function installRecorder() {
 // browsers use overlay scrollbars, so emulate the classic one with CSS.
 const CLASSIC_SCROLLBAR_CSS = '::-webkit-scrollbar{width:15px;height:15px}::-webkit-scrollbar-thumb{background:#888;border-radius:8px}';
 
-export async function capture({ engine = 'chromium', classicScrollbars = true } = {}) {
+// clickAt: 'center' clicks the middle of the tile; 'edge' clicks 1px inside its
+// right edge, where a :active shrink transform pulls the tile out from under
+// the pointer before mouseup. pressMs is how long the button is held.
+export async function capture({ engine = 'chromium', classicScrollbars = true, clickAt = 'center', pressMs = 80 } = {}) {
   const lib = await loadPlaywright();
   if (!lib) throw new Error('playwright not found (set PLAYWRIGHT_MODULE)');
   const server = await startServer();
@@ -142,12 +145,18 @@ export async function capture({ engine = 'chromium', classicScrollbars = true } 
     // press, and a mouse up at the same screen point.
     const tile = page.locator('.shortcut-picker-item').nth(CLICK_INDEX);
     const box = await tile.boundingBox();
-    const cx = box.x + box.width / 2;
+    const cx = clickAt === 'edge' ? box.x + box.width - 1 : box.x + box.width / 2;
     const cy = box.y + box.height / 2;
     await page.mouse.move(cx, cy);
     await page.mouse.down();
-    await page.waitForTimeout(80);
+    await page.waitForTimeout(pressMs);
     await page.evaluate(() => window.__pickerRec('before-mouseup', document.activeElement));
+    const pressedTransform = await tile.evaluate((el) => getComputedStyle(el).transform);
+    const underPointer = await page.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      const t = el && el.closest('.shortcut-picker-item');
+      return t ? 'tile:' + [...document.querySelectorAll('.shortcut-picker-item')].indexOf(t) : (el && el.className) || String(el);
+    }, { x: cx, y: cy });
     await page.mouse.up();
     await page.waitForTimeout(600);
 
@@ -160,7 +169,11 @@ export async function capture({ engine = 'chromium', classicScrollbars = true } 
       engine,
       classicScrollbars,
       viewport: VIEWPORT,
+      clickAt,
+      pressMs,
       clickedTile: { index: CLICK_INDEX, ...SHORTCUTS[CLICK_INDEX], point: { x: Math.round(cx), y: Math.round(cy) } },
+      pressedTransform,
+      underPointerBeforeMouseup: underPointer,
       openState,
       log,
       popupMutationsDuringClick: mutations,

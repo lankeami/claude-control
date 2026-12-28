@@ -35,3 +35,14 @@ stable layouts at the popup's ~374px width with 30 tiles: 6 columns with no
 scrollbar (272px tall), or 5 columns with a 15px classic scrollbar (324px >
 320px, as in the user's screenshot). A grid that fits every tile without
 scrolling removes both the scrolling and that reflow.
+
+## Root cause of the two-click failure (confirmed)
+
+The desktop `.shortcut-picker-item:active` rule applied `transform: scale(0.95)`
+with a 0.1s transition. A press held past the transition shrinks the tile, so
+a pointer near the tile's edge is no longer over it at mouseup: mouseup hits
+the popup, the click is retargeted to the popup (the common ancestor), and
+`sendShortcut` never runs. The `--edge` capture in `capture.test.mjs` (click
+1px inside the right edge, 250ms press) reproduced it in headless Chromium
+(`click target popup`, nothing sent). Fix: no `:active` transform on desktop
+or under `(pointer: fine)`; touch keeps its press feedback.
