@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+- [60cdd57](https://github.com/lankeami/claude-control/commit/60cdd57f0083b2ad658c5125efa35e446856232d) Add insert-mode emoji shortcuts that fill the prompt without sending (#394)
+  - New shortcut mode `insert` (Settings dropdown "Insert ✎") - Tapping an insert tile inserts its value at the remembered caret (or appends) with single-space padding, keeps the picker open for chaining, and never forces textarea focus (mobile keyboard stays down) - Pure helper window._ccInsertAtCaret in shortcut-insert.js with node tests - Insert tiles styled with a blue outline + blue hover, title "✎ <value>" - Go regression test for insert mode round-trip through settings
 - [85ef34c](https://github.com/lankeami/claude-control/commit/85ef34c2eee1b67be68038e4834c0a81f5b2a33c) Add failing test for phone keyboard scroll feedback loop (#391)
   Executes the real visualViewport block from app.js init() against a simulated phone layout with a focused textarea and asserts the scroll handler neither calls window.scrollTo(0, 0) nor re-enters itself.
 - [491340c](https://github.com/lankeami/claude-control/commit/491340c73213352d48f869532a39955d77f0d13e) Add explainer for virtual keyboard + textarea scroll behaviour (#391)
