@@ -11,6 +11,10 @@ a scrollbar, and the user reports that a tile needs two clicks to send.
   mouseup and click, plus focus changes and the `/instruct` POSTs.
   Classic (always-visible) scrollbars are on by default: Playwright's
   `--hide-scrollbars` flag is dropped for Chromium.
+- `no-scroll.test.mjs` opens the picker at 1280x800 with ~30 (32) shortcuts and
+  asserts `.shortcut-picker-popup` `scrollHeight <= clientHeight`. It is red
+  against the pre-fix CSS (`SHORTCUT_PICKER_REF=772c204^` builds the server
+  from that ref: `scrollHeight 324 > clientHeight 318`) and green after it.
 - `capture.test.mjs` asserts one click sends the prompt and closes the picker,
   that the popup does not move between mousedown and mouseup, and that the
   picker shows every tile without scrolling.
@@ -19,6 +23,8 @@ a scrollbar, and the user reports that a tile needs two clicks to send.
 node repro/shortcut-picker-double-click/capture.mjs            # print capture JSON (Chromium)
 node repro/shortcut-picker-double-click/capture.mjs --webkit   # WebKit (PLAYWRIGHT_WEBKIT=<pw_run.sh> if the bundled build is missing)
 node --test repro/shortcut-picker-double-click/capture.test.mjs
+node --test repro/shortcut-picker-double-click/no-scroll.test.mjs
+SHORTCUT_PICKER_REF='772c204^' node --test repro/shortcut-picker-double-click/no-scroll.test.mjs   # red: pre-fix CSS
 ```
 
 ## Findings (before the fix)

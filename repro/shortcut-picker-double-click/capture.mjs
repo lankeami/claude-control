@@ -77,10 +77,12 @@ const CLASSIC_SCROLLBAR_CSS = '::-webkit-scrollbar{width:15px;height:15px}::-web
 // clickAt: 'center' clicks the middle of the tile; 'edge' clicks 1px inside its
 // right edge, where a :active shrink transform pulls the tile out from under
 // the pointer before mouseup. pressMs is how long the button is held.
-export async function capture({ engine = 'chromium', classicScrollbars = true, clickAt = 'center', pressMs = 80 } = {}) {
+// shortcuts overrides the injected set (default SHORTCUTS). ref builds the
+// server from that git ref instead of the working tree (e.g. the pre-fix CSS).
+export async function capture({ engine = 'chromium', classicScrollbars = true, clickAt = 'center', pressMs = 80, shortcuts = SHORTCUTS, ref } = {}) {
   const lib = await loadPlaywright();
   if (!lib) throw new Error('playwright not found (set PLAYWRIGHT_MODULE)');
-  const server = await startServer();
+  const server = await startServer({ ref });
   let browser = null;
   try {
     // Playwright's headless Chromium passes --hide-scrollbars, which suppresses
@@ -93,7 +95,7 @@ export async function capture({ engine = 'chromium', classicScrollbars = true, c
       if (r.request().method() !== 'GET') return r.continue();
       const res = await r.fetch();
       const body = await res.json().catch(() => ({}));
-      return r.fulfill({ response: res, json: { ...body, shortcuts: SHORTCUTS } });
+      return r.fulfill({ response: res, json: { ...body, shortcuts } });
     });
     if (classicScrollbars) {
       await ctx.addInitScript((css) => {
@@ -171,7 +173,7 @@ export async function capture({ engine = 'chromium', classicScrollbars = true, c
       viewport: VIEWPORT,
       clickAt,
       pressMs,
-      clickedTile: { index: CLICK_INDEX, ...SHORTCUTS[CLICK_INDEX], point: { x: Math.round(cx), y: Math.round(cy) } },
+      clickedTile: { index: CLICK_INDEX, ...shortcuts[CLICK_INDEX], point: { x: Math.round(cx), y: Math.round(cy) } },
       pressedTransform,
       underPointerBeforeMouseup: underPointer,
       openState,
