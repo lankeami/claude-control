@@ -6,6 +6,7 @@
 // install, or the npx cache). Skips when Playwright cannot be found.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, statSync } from 'node:fs';
 import { runAll, summarize, loadPlaywright } from './capture.mjs';
 
 let results = null;
@@ -92,3 +93,39 @@ test('main (pre-fix) reproduces the phone oscillation', (t) => {
     `expected scroll position to oscillate on main, got ${s.sampleOscillations} flips`);
   assert.equal(s.loopDetected, true);
 });
+
+// Step 7 (#391): final verification on the fixed build. For every viewport
+// the visible position may change direction at most once while typing, the
+// textarea must stay document.activeElement, it must stay inside the visible
+// part of the viewport (above the emulated keyboard), and a screenshot with
+// the textarea focused must be written for review.
+test('summarize counts direction changes and hidden-textarea samples', () => {
+  const s = (scrollTop, vvOffsetTop, taTop, taBottom, vvHeight = 500) =>
+    ({ type: 'sample', scrollTop, vvOffsetTop, vvHeight, taTop, taBottom, activeElement: 'promptInput' });
+  const log = [
+    { type: 'mark:typing-start' },
+    s(0, 0, 400, 450), s(0, 100, 400, 450), s(0, 100, 400, 450), s(0, 0, 400, 450),
+    s(0, 100, 400, 450), s(0, 100, 700, 750),
+    { type: 'mark:typing-end' },
+  ];
+  const r = summarize({ profile: 'unit', focusedAtEnd: 'promptInput', log });
+  // 0 -> 100 (down), 100 -> 0 (up: change 1), 0 -> 100 (down: change 2)
+  assert.equal(r.directionChanges, 2);
+  // last sample: textarea at 700..750 but visible region is 100..600
+  assert.equal(r.textareaHiddenSamples, 1);
+});
+
+for (const profile of ['desktop', 'phone-keyboard', 'tablet-portrait-keyboard', 'tablet-landscape-keyboard']) {
+  test(`${profile}: fixed build is stable, focused and visible while typing`, (t) => {
+    if (skip) return t.skip('playwright not available');
+    const r = get(profile);
+    const s = summarize(r);
+    assert.ok(s.directionChanges <= 1, `${profile}: ${s.directionChanges} scroll direction changes`);
+    assert.equal(s.focusLostSamples, 0, `${profile}: textarea lost focus in ${s.focusLostSamples} samples`);
+    assert.ok(s.focusedAtEnd, `${profile}: textarea is not document.activeElement at the end`);
+    assert.ok(s.samplesDuringTyping >= 20);
+    assert.equal(s.textareaHiddenSamples, 0, `${profile}: textarea out of view in ${s.textareaHiddenSamples} samples`);
+    assert.ok(r.screenshot && existsSync(r.screenshot), `${profile}: no focused-textarea screenshot`);
+    assert.ok(statSync(r.screenshot).size > 1000, `${profile}: screenshot is empty`);
+  });
+}

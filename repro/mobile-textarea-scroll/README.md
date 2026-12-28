@@ -114,3 +114,33 @@ timing are approximations. To confirm on a real iPhone or iPad, record the same 
 Selecting a session auto-focuses the textarea. On the keyboard profiles the
 emulated keyboard is therefore already open when `layoutBeforeTap` is
 measured.
+
+## Final verification (fixed build)
+
+`capture.test.mjs` runs the capture against the working tree and checks the
+desktop, phone, tablet-portrait and tablet-landscape profiles. For each one,
+while typing:
+
+- `directionChanges <= 1`: the visible position (document scroll plus visual
+  viewport pan) changes direction at most once, so it can settle but it cannot
+  bounce
+- `focusLostSamples == 0` and `focusedAtEnd`: the textarea stays
+  `document.activeElement` the whole time
+- `textareaHiddenSamples == 0`: in every sample the textarea's rect is inside
+  the visible region `[vvOffsetTop, vvOffsetTop + vvHeight]`, which means it
+  sits above the emulated keyboard
+
+Each run also saves a screenshot per profile to `docs/evidence/issue-391/`,
+taken with the textarea focused and the typed text still in it. Headless
+Chromium draws no keyboard. On the `*-keyboard` profiles the blank band at the
+bottom is the space the emulated keyboard takes up.
+
+Current result: every profile reports 0 direction changes, 0 hidden samples
+and 0 focus-lost samples.
+
+**Before merging, confirm on a real iPhone and a real iPad in Safari.**
+Emulation cannot open a real virtual keyboard, and the pan amounts and event
+timing in the keyboard model are approximations. To check on a device, open
+the chat, tap the textarea and type a sentence. The page must not jump and
+the input must stay above the keyboard. If it misbehaves, record a log with
+`instrument.js` through Safari Web Inspector.

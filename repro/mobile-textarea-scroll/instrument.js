@@ -55,7 +55,15 @@
     if (sampler) return;
     sampler = setInterval(() => {
       const ae = document.activeElement;
-      rec('sample', { activeElement: ae ? (ae.getAttribute('x-ref') || ae.tagName) : null });
+      // Textarea rect in layout-viewport coordinates, so the summary can
+      // check it sits inside the visible region [vvOffsetTop, vvOffsetTop + vvHeight].
+      const ta = document.querySelector('textarea[x-ref="promptInput"]');
+      const r = ta ? ta.getBoundingClientRect() : null;
+      rec('sample', {
+        activeElement: ae ? (ae.getAttribute('x-ref') || ae.tagName) : null,
+        taTop: r ? Math.round(r.top) : null,
+        taBottom: r ? Math.round(r.bottom) : null,
+      });
     }, ms || 20);
   };
   window.__stopSampling = () => { clearInterval(sampler); sampler = null; };

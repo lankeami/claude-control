@@ -10,7 +10,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer } from 'node:net';
 
@@ -155,7 +155,7 @@ async function startServer({ ref } = {}) {
   };
 }
 
-async function captureProfile(browser, server, p) {
+async function captureProfile(browser, server, p, screenshotDir = null) {
   const ctx = await browser.newContext(p.context);
   await ctx.addInitScript(([key, kb]) => {
     try { localStorage.setItem('apiKey', key); } catch { /* ignore */ }
@@ -194,8 +194,16 @@ async function captureProfile(browser, server, p) {
   await page.evaluate(() => { window.__stopSampling(); window.__scrollRec('mark:typing-end'); });
   const log = await page.evaluate(() => window.__scrollLog.slice());
   const focusedAtEnd = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('x-ref'));
+  // Screenshot with the textarea still focused and the typed text in it.
+  // Headless Chromium draws no keyboard; the emulated one is only geometry.
+  let screenshot = null;
+  if (screenshotDir) {
+    mkdirSync(screenshotDir, { recursive: true });
+    screenshot = join(screenshotDir, `${p.profile}.png`);
+    await page.screenshot({ path: screenshot });
+  }
   await ctx.close();
-  return { profile: p.profile, viewport: p.context.viewport, keyboardModel: p.kb, layoutBeforeTap: layout, focusedAtEnd, consoleErrors, log };
+  return { profile: p.profile, viewport: p.context.viewport, keyboardModel: p.kb, layoutBeforeTap: layout, focusedAtEnd, consoleErrors, screenshot, log };
 }
 
 // Reduce a capture to the numbers the loop is judged on.
@@ -225,8 +233,34 @@ export function summarize(result) {
     if (prevMoved !== null && moved !== prevMoved) sampleOscillations++;
     prevMoved = moved;
   }
+  // Direction changes of the visible position: sign flips between
+  // consecutive non-zero deltas. A single settle (e.g. the caret-reveal pan
+  // finishing) is fine; a second change means the page is bouncing.
+  let directionChanges = 0;
+  let prevPos = null;
+  let prevDir = 0;
+  for (const e of samples) {
+    const pos = (e.scrollTop || 0) + (e.vvOffsetTop || 0);
+    if (prevPos !== null && pos !== prevPos) {
+      const dir = Math.sign(pos - prevPos);
+      if (prevDir !== 0 && dir !== prevDir) directionChanges++;
+      prevDir = dir;
+    }
+    prevPos = pos;
+  }
+  // The textarea must overlap the visible part of the viewport (the visual
+  // viewport, i.e. above the keyboard) in every sample. 2px tolerance for
+  // sub-pixel rounding.
+  const textareaHiddenSamples = samples.filter((e) => {
+    if (e.taTop == null || e.taBottom == null || e.vvHeight == null) return false;
+    const top = e.vvOffsetTop || 0;
+    const bottom = top + e.vvHeight;
+    return e.taBottom > bottom + 2 || e.taTop < top - 2 || e.taBottom <= e.taTop;
+  }).length;
   return {
     profile: result.profile,
+    directionChanges,
+    textareaHiddenSamples,
     focusedTextarea: log.some((e) => e.type === 'focus'),
     focusedAtEnd: result.focusedAtEnd === 'promptInput',
     appScrollToTotal: log.filter(fromApp).length,
@@ -248,8 +282,13 @@ export async function runAll({ write = false, ref = null, profiles = null } = {}
   const server = await startServer({ ref });
   const browser = await lib.chromium.launch(launchOptions);
   const results = [];
+  // Screenshots of the working-tree build go to docs/evidence/issue-391;
+  // ref builds keep theirs next to their captures.
+  const screenshotDir = ref
+    ? join(here, 'captures', 'ref-' + ref.replace(/[^\w.-]/g, '_'), 'screenshots')
+    : join(repoRoot, 'docs', 'evidence', 'issue-391');
   try {
-    for (const p of selected) results.push(await captureProfile(browser, server, p));
+    for (const p of selected) results.push(await captureProfile(browser, server, p, write ? screenshotDir : null));
   } finally {
     await browser.close();
     server.stop();
@@ -258,7 +297,8 @@ export async function runAll({ write = false, ref = null, profiles = null } = {}
     const dir = ref ? join(here, 'captures', 'ref-' + ref.replace(/[^\w.-]/g, '_')) : join(here, 'captures');
     mkdirSync(dir, { recursive: true });
     for (const r of results) {
-      writeFileSync(join(dir, `${r.profile}.json`), JSON.stringify({ ...r, summary: summarize(r) }, null, 2) + '\n');
+      const shot = r.screenshot ? relative(repoRoot, r.screenshot) : null;
+      writeFileSync(join(dir, `${r.profile}.json`), JSON.stringify({ ...r, screenshot: shot, summary: summarize(r) }, null, 2) + '\n');
     }
     writeFileSync(join(dir, 'summary.json'), JSON.stringify(results.map(summarize), null, 2) + '\n');
   }
