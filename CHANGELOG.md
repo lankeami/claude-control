@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-28
+
+- [491340c](https://github.com/lankeami/claude-control/commit/491340c73213352d48f869532a39955d77f0d13e) Add explainer for virtual keyboard + textarea scroll behaviour (#391)
+  Documents layout vs visual viewport, per-browser visualViewport semantics, iOS ignoring interactive-widget, iPadOS keyboard modes, focus scroll-into-view, resize/scroll feedback loops, emulation limits, and the device testing matrix. Linked from CLAUDE.md; guarded by a Go test.
+
 ## 2026-12-26
 
 - [1ff409a](https://github.com/lankeami/claude-control/commit/1ff409ae3d73006189390b414322d101a495c90b) fix: apply --app-height CSS to all viewports so iPad keyboard doesn't scroll content away
