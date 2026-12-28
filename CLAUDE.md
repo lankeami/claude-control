@@ -98,3 +98,4 @@ gh pr create                               # Open a PR when ready
 - Model selection spec: `docs/superpowers/specs/2026-04-22-model-selection-design.md`
 - Model selection plan: `docs/superpowers/plans/2026-04-22-model-selection.md`
 - Interactive managed sessions plan: `docs/superpowers/plans/2026-06-11-interactive-managed-sessions.md`
+- Virtual keyboard / textarea scroll explainer (read before touching viewport code in `app.js` / `index.html`): `docs/virtual-keyboard-scroll.md`
