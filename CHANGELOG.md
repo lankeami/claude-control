@@ -4,6 +4,8 @@
 
 - [85ef34c](https://github.com/lankeami/claude-control/commit/85ef34c2eee1b67be68038e4834c0a81f5b2a33c) Add failing test for phone keyboard scroll feedback loop (#391)
   Executes the real visualViewport block from app.js init() against a simulated phone layout with a focused textarea and asserts the scroll handler neither calls window.scrollTo(0, 0) nor re-enters itself.
+- [491340c](https://github.com/lankeami/claude-control/commit/491340c73213352d48f869532a39955d77f0d13e) Add explainer for virtual keyboard + textarea scroll behaviour (#391)
+  Documents layout vs visual viewport, per-browser visualViewport semantics, iOS ignoring interactive-widget, iPadOS keyboard modes, focus scroll-into-view, resize/scroll feedback loops, emulation limits, and the device testing matrix. Linked from CLAUDE.md; guarded by a Go test.
 
 ## 2026-12-26
 
