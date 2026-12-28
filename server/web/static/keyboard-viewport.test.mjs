@@ -134,7 +134,11 @@ function makeBrowser({ innerWidth, innerHeight, vvHeight, vvOffsetTop, scrollTop
   stats.maxDepth = 0;
   stats.invocations = 0;
 
-  return { window, document, visualViewport, stats, root, flushTimers };
+  const dispatchDoc = (type, target) => {
+    for (const fn of docListeners[type] || []) fn({ type, target });
+  };
+
+  return { window, document, visualViewport, stats, root, flushTimers, dispatchDoc };
 }
 
 test('phone: visualViewport scroll while typing in a focused textarea does not call window.scrollTo(0, 0)', () => {
@@ -318,3 +322,47 @@ for (const [name, geom] of [
     assert.equal(b.stats.maxDepth, 1, 'the reset must not re-enter the viewport handler');
   });
 }
+
+// Review round 1 (#392): isTextInput covers INPUT and contentEditable too,
+// and the blur path clears the leftover pan on a tablet once the keyboard
+// is dismissed.
+for (const [label, el] of [
+  ['INPUT', { tagName: 'INPUT' }],
+  ['contentEditable', { tagName: 'DIV', isContentEditable: true }],
+]) {
+  test(`tablet: caret pan is left alone while a focused ${label} is edited`, () => {
+    const b = makeBrowser({ innerWidth: 1024, innerHeight: 1366, vvHeight: 966, vvOffsetTop: 0, scrollTop: 0, activeTag: null });
+    b.document.activeElement = el;
+    b.visualViewport.offsetTop = 120;
+    b.visualViewport.dispatch('scroll');
+    b.flushTimers();
+    assert.equal(b.stats.scrollToCalls.length, 0);
+  });
+}
+
+test('tablet: blurring the textarea clears the leftover pan once the keyboard closes', () => {
+  const b = makeBrowser({ innerWidth: 1024, innerHeight: 1366, vvHeight: 966, vvOffsetTop: 0, scrollTop: 0, activeTag: 'TEXTAREA' });
+  const ta = b.document.activeElement;
+  b.visualViewport.offsetTop = 120;
+  b.visualViewport.dispatch('scroll');
+  b.flushTimers();
+  assert.equal(b.stats.scrollToCalls.length, 0, 'no reset while the textarea is focused');
+
+  // Keyboard dismissed: focus leaves the textarea, Safari has not yet fired
+  // its delayed visualViewport resize, the pan is still there.
+  b.document.activeElement = { tagName: 'BODY' };
+  b.visualViewport.height = 1366;
+  b.dispatchDoc('blur', ta);
+  b.flushTimers();
+  assert.deepEqual(b.stats.scrollToCalls, [[0, 0]]);
+  assert.equal(b.root.style.props['--app-height'], undefined);
+});
+
+test('phone: blurring the textarea never forces a scroll reset', () => {
+  const b = makeBrowser({ innerWidth: 390, innerHeight: 844, vvHeight: 500, vvOffsetTop: 120, scrollTop: 0, activeTag: 'TEXTAREA' });
+  const ta = b.document.activeElement;
+  b.document.activeElement = { tagName: 'BODY' };
+  b.dispatchDoc('blur', ta);
+  b.flushTimers();
+  assert.equal(b.stats.scrollToCalls.length, 0);
+});

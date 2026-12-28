@@ -365,46 +365,40 @@ document.addEventListener('alpine:init', () => {
         // only container layouts (tablet/desktop) reset the scroll position,
         // and only when no text input is focused (#389 iPad gap fix).
         const isContainerLayout = () => !window.matchMedia('(max-width: 768px)').matches;
-        let applying = false;
+        // Every listener below goes through scheduleViewportUpdate, so a
+        // resize/scroll event fired synchronously by the writes in
+        // updateViewport only schedules the next frame; it cannot re-enter.
         const updateViewport = () => {
-          // Re-entrancy guard: the style writes and scrollTo below can
-          // synchronously dispatch resize/scroll events on some engines.
-          if (applying) return;
-          applying = true;
-          try {
-            const vvHeight = window.visualViewport.height;
-            const fullHeight = window.innerHeight;
-            // When the keyboard is fully dismissed (visualViewport height matches
-            // the full window height), remove --app-height so the CSS fallback
-            // 100dvh takes over.  A stale pixel value would cause layout issues
-            // on device rotation or window resize.
-            if (Math.abs(vvHeight - fullHeight) < 1) {
-              document.documentElement.style.removeProperty('--app-height');
-              document.documentElement.style.removeProperty('--viewport-offset-top');
-            } else {
-              document.documentElement.style.setProperty('--app-height', `${vvHeight}px`);
-              document.documentElement.style.setProperty('--viewport-offset-top', `${window.visualViewport.offsetTop}px`);
-            }
-            // Container layouts (iPad/desktop): once no text input is
-            // focused, clear any leftover pan or document scroll so no empty
-            // gap remains above the UI (#389).  Never while a text input is
-            // focused (Safari pans to reveal the caret and will pan again on
-            // the next keystroke) and never on phones (#391).
-            if (isContainerLayout()) {
-              if (!isTextInput(document.activeElement)) {
-                if (window.visualViewport.offsetTop > 0 || document.scrollingElement.scrollTop !== 0) {
-                  window.scrollTo(0, 0);
-                }
-              } else if (document.scrollingElement.scrollTop !== 0) {
-                // Keyboard open with the input focused: iPadOS may scroll
-                // the document behind the keyboard, pushing the fixed-height
-                // UI up and leaving a gap (#388).  Reset only the document
-                // scroll; the visual-viewport caret pan is left alone (#391).
-                document.scrollingElement.scrollTop = 0;
+          const vvHeight = window.visualViewport.height;
+          const fullHeight = window.innerHeight;
+          // When the keyboard is fully dismissed (visualViewport height matches
+          // the full window height), remove --app-height so the CSS fallback
+          // 100dvh takes over.  A stale pixel value would cause layout issues
+          // on device rotation or window resize.
+          if (Math.abs(vvHeight - fullHeight) < 1) {
+            document.documentElement.style.removeProperty('--app-height');
+            document.documentElement.style.removeProperty('--viewport-offset-top');
+          } else {
+            document.documentElement.style.setProperty('--app-height', `${vvHeight}px`);
+            document.documentElement.style.setProperty('--viewport-offset-top', `${window.visualViewport.offsetTop}px`);
+          }
+          // Container layouts (iPad/desktop): once no text input is
+          // focused, clear any leftover pan or document scroll so no empty
+          // gap remains above the UI (#389).  Never while a text input is
+          // focused (Safari pans to reveal the caret and will pan again on
+          // the next keystroke) and never on phones (#391).
+          if (isContainerLayout()) {
+            if (!isTextInput(document.activeElement)) {
+              if (window.visualViewport.offsetTop > 0 || document.scrollingElement.scrollTop !== 0) {
+                window.scrollTo(0, 0);
               }
+            } else if (document.scrollingElement.scrollTop !== 0) {
+              // Keyboard open with the input focused: iPadOS may scroll
+              // the document behind the keyboard, pushing the fixed-height
+              // UI up and leaving a gap (#388).  Reset only the document
+              // scroll; the visual-viewport caret pan is left alone (#391).
+              document.scrollingElement.scrollTop = 0;
             }
-          } finally {
-            applying = false;
           }
         };
         // Coalesce bursts of resize/scroll events (one per keystroke or
