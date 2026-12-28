@@ -2840,10 +2840,11 @@ document.addEventListener('alpine:init', () => {
       const answers = msg.questions.map((q, qi) => ({
         option_index: msg.selectedOptions[qi],
         option_count: q.options.length,
-        text: msg.selectedOptions[qi] === -1 ? (msg.answerTexts[qi] || '') : ''
+        text: msg.selectedOptions[qi] === -1 ? (msg.answerTexts[qi] || '') : '',
+        multi_select: !!q.multiSelect
       }));
       try {
-        await fetch(`/api/sessions/${this.selectedSessionId}/question-respond`, {
+        const resp = await fetch(`/api/sessions/${this.selectedSessionId}/question-respond`, {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${this.apiKey}`,
@@ -2851,6 +2852,9 @@ document.addEventListener('alpine:init', () => {
           },
           body: JSON.stringify({ answers })
         });
+        if (!resp.ok) {
+          throw new Error((await resp.text()).trim() || `HTTP ${resp.status}`);
+        }
       } catch (e) {
         console.error('Failed to respond to question:', e);
         this.toast('Failed to send answer: ' + e.message);
