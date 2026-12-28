@@ -2875,7 +2875,8 @@ body {
     top: auto;
     width: auto;
     max-width: 100%;
-    max-height: 45vh;
+    /* Tall enough for ~30 shortcuts on a 667px phone without scrolling (#399). */
+    max-height: 60vh;
     border-radius: 16px 16px 0 0;
     padding: 12px;
     display: grid;

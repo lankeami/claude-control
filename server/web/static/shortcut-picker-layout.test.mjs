@@ -49,3 +49,15 @@ test('mobile popup resets the desktop width to fill the bottom sheet', () => {
   assert.match(mobileRule, /(?:^|[;{\s])width:\s*auto;/);
   assert.match(mobileRule, /max-width:\s*100%/);
 });
+
+test('mobile bottom sheet is tall enough for a typical shortcut set', () => {
+  // 45vh scrolled ~30 tiles on a 667px-tall phone (6 rows ~366px > 300px).
+  const maxHeight = decl(mobileRule, 'max-height');
+  assert.ok(maxHeight, 'mobile popup should set max-height');
+  const vh = Number((maxHeight.match(/(\d+(?:\.\d+)?)vh/) || [])[1] || 0);
+  assert.ok(vh >= 60, `mobile max-height ${maxHeight} should be >= 60vh`);
+});
+
+test('desktop popup keeps overflow-y: auto as a fallback', () => {
+  assert.equal(decl(desktopRule, 'overflow-y'), 'auto');
+});
