@@ -9,6 +9,7 @@ import {
   isQuestionOptionSelected,
   newQuestionCard,
   submitQuestionResponse,
+  markQuestionCardsCleared,
 } from './question-answers.js';
 
 const single = (n) => ({ question: 's', options: Array.from({ length: n }, (_, i) => ({ label: 'o' + i })) });
@@ -173,4 +174,29 @@ test('submitQuestionResponse keeps the card locked after a partial delivery', as
   assert.match(err.message, /finish in the terminal/);
   assert.equal(msg.answered, true, 'a retry would replay keys against a dialog that has moved on');
   assert.equal(msg.partiallyDelivered, true);
+});
+
+test('submitQuestionResponse keeps the card answered when the question was resolved elsewhere', async () => {
+  const msg = newQuestionCard('t', [single(2)], 'ts');
+  msg.selectedOptions = { 0: 1 };
+  const err = await submitQuestionResponse(msg, async () => ({
+    ok: false,
+    status: 409,
+    headers: { get: (h) => (h.toLowerCase() === 'x-question-resolved' ? '1' : null) },
+    text: async () => 'question was already resolved\n',
+  }));
+  assert.equal(err, null, 'nothing to report: the question is already answered');
+  assert.equal(msg.answered, true, 'a resolved question must not reopen');
+  assert.ok(!msg.partiallyDelivered);
+});
+
+test('markQuestionCardsCleared answers open cards and clears the partial warning', () => {
+  const open = newQuestionCard('a', [single(2)], 'ts');
+  const partial = { ...newQuestionCard('b', [single(2)], 'ts'), answered: true, partiallyDelivered: true };
+  const other = { role: 'assistant', text: 'hi' };
+  markQuestionCardsCleared([other, open, partial]);
+  assert.equal(open.answered, true);
+  assert.equal(partial.answered, true);
+  assert.equal(partial.partiallyDelivered, false);
+  assert.equal(other.answered, undefined);
 });

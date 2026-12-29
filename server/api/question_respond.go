@@ -36,9 +36,18 @@ type questionPlan struct {
 	text        string
 }
 
-// errQuestionAborted stops delivery when the question was resolved elsewhere
-// or a permission dialog took over the TUI mid-sequence.
-var errQuestionAborted = errors.New("question was resolved or a permission request is pending; stopped sending keys")
+// errQuestionAborted stops delivery when a permission dialog took over the
+// TUI mid-sequence.
+var errQuestionAborted = errors.New("a permission request is pending; stopped sending keys")
+
+// errQuestionResolved stops delivery when the question is no longer pending:
+// it was answered in the TUI (possibly by the keys already sent). There is
+// nothing left for the user to finish.
+var errQuestionResolved = errors.New("question was already resolved; stopped sending keys")
+
+// resolvedHeader marks a 409 for a question that no longer exists, so the
+// web card stays answered instead of reopening.
+const resolvedHeader = "X-Question-Resolved"
 
 // partialDeliveryHeader marks a 409 where some keys already reached the TUI,
 // so the web card must not offer a retry.
@@ -194,7 +203,13 @@ func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pending := s.pendingQuestions.Get(sessionID)
-	if pending == nil || raw.ToolUseID == "" || pending.ToolUseID != raw.ToolUseID {
+	if raw.ToolUseID == "" {
+		http.Error(w, "no matching pending question", http.StatusConflict)
+		return
+	}
+	if pending == nil || pending.ToolUseID != raw.ToolUseID {
+		// The card's question is gone (answered in the TUI, or superseded).
+		w.Header().Set(resolvedHeader, "1")
 		http.Error(w, "no matching pending question", http.StatusConflict)
 		return
 	}
@@ -211,11 +226,30 @@ func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 	// Claim under the delivery lock: a concurrent response for the same
 	// question gets 409 and never sends a key.
 	if err := s.pendingQuestions.Claim(sessionID, raw.ToolUseID); err != nil {
+		if errors.Is(err, errQuestionNotPending) {
+			w.Header().Set(resolvedHeader, "1")
+		}
+		if errors.Is(err, errQuestionClaimed) {
+			// Claims are taken and released under the delivery lock, so a
+			// question still claimed here was left that way by a partial
+			// delivery. Tell the card to lock (e.g. one rebuilt after a page
+			// reload) instead of letting it retry in a loop.
+			w.Header().Set(partialDeliveryHeader, "1")
+			http.Error(w, err.Error()+"; finish in the terminal", http.StatusConflict)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 
 	delivered, sendErr := s.sendQuestionAnswers(sessionID, raw.ToolUseID, plans)
+	if errors.Is(sendErr, errQuestionResolved) {
+		// Resolved mid-sequence (often by our own last Enter): nothing to
+		// finish, and the question is gone so there is no claim to release.
+		w.Header().Set(resolvedHeader, "1")
+		http.Error(w, sendErr.Error(), http.StatusConflict)
+		return
+	}
 	if sendErr != nil && delivered > 0 {
 		// Keys are relative, so once any reached the TUI a retry would replay
 		// from Q1/option 0 against a dialog that has already moved on and
@@ -263,7 +297,10 @@ func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sendQuestionAnswers(sessionID, toolUseID string, plans []questionPlan) (int, error) {
 	delivered := 0
 	send := func(seq string) error {
-		if !s.pendingQuestions.IsPending(sessionID, toolUseID) || s.permissions.Get(sessionID) != nil {
+		if !s.pendingQuestions.IsPending(sessionID, toolUseID) {
+			return errQuestionResolved
+		}
+		if s.permissions.Get(sessionID) != nil {
 			return errQuestionAborted
 		}
 		if err := s.manager.SendKeys(sessionID, seq); err != nil {

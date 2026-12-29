@@ -90,6 +90,9 @@ export async function submitQuestionResponse(msg, post) {
       // Some keys already reached the TUI: the server keeps the question
       // claimed, so the card stays locked and the user finishes in the terminal.
       err.partial = resp.headers?.get?.('X-Question-Partial-Delivery') === '1';
+      // The question no longer exists (answered in the TUI or superseded):
+      // the card stays answered and there is nothing to report.
+      if (resp.headers?.get?.('X-Question-Resolved') === '1') return null;
       throw err;
     }
     return null;
@@ -100,6 +103,17 @@ export async function submitQuestionResponse(msg, post) {
       msg.answered = false;
     }
     return e;
+  }
+}
+
+// markQuestionCardsCleared handles a question_cleared event: every open card
+// is answered, and a partial-delivery warning is dropped because the user has
+// finished in the terminal.
+export function markQuestionCardsCleared(messages) {
+  for (const m of messages || []) {
+    if (m.role !== 'question') continue;
+    m.answered = true;
+    m.partiallyDelivered = false;
   }
 }
 
@@ -124,5 +138,6 @@ if (typeof window !== 'undefined') {
     isQuestionOptionSelected,
     newQuestionCard,
     submitQuestionResponse,
+    markQuestionCardsCleared,
   };
 }
