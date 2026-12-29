@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-29
+
+- [908c39d](https://github.com/lankeami/claude-control/commit/908c39d851de00abc52d38b373fa4b10fc7ba3a2) Lock or settle the question card on every non-retryable 409
+  Follow-up to #403 (its remediation commit merged without a fresh review):
+
 ## 2026-12-28
 
 - [772c204](https://github.com/lankeami/claude-control/commit/772c2046fe902d6ed07f081c95876430674c5f20) Enlarge desktop shortcut picker grid so it no longer scrolls (#399)
