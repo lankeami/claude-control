@@ -159,3 +159,18 @@ test('submitQuestionResponse falls back to the status when the body is empty', a
   const err = await submitQuestionResponse(msg, async () => ({ ok: false, status: 502, text: async () => '' }));
   assert.equal(err.message, 'HTTP 502');
 });
+
+test('submitQuestionResponse keeps the card locked after a partial delivery', async () => {
+  const msg = newQuestionCard('t', [single(2), single(2)], 'ts');
+  msg.selectedOptions = { 0: 0, 1: 1 };
+  const err = await submitQuestionResponse(msg, async () => ({
+    ok: false,
+    status: 409,
+    headers: { get: (h) => (h.toLowerCase() === 'x-question-partial-delivery' ? '1' : null) },
+    text: async () => 'answer partially delivered (pty busy); finish in the terminal\n',
+  }));
+  assert.ok(err instanceof Error);
+  assert.match(err.message, /finish in the terminal/);
+  assert.equal(msg.answered, true, 'a retry would replay keys against a dialog that has moved on');
+  assert.equal(msg.partiallyDelivered, true);
+});

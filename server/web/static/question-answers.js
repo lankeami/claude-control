@@ -86,11 +86,19 @@ export async function submitQuestionResponse(msg, post) {
   try {
     const resp = await post(buildQuestionResponse(msg));
     if (!resp.ok) {
-      throw new Error((await resp.text()).trim() || `HTTP ${resp.status}`);
+      const err = new Error((await resp.text()).trim() || `HTTP ${resp.status}`);
+      // Some keys already reached the TUI: the server keeps the question
+      // claimed, so the card stays locked and the user finishes in the terminal.
+      err.partial = resp.headers?.get?.('X-Question-Partial-Delivery') === '1';
+      throw err;
     }
     return null;
   } catch (e) {
-    msg.answered = false;
+    if (e.partial) {
+      msg.partiallyDelivered = true;
+    } else {
+      msg.answered = false;
+    }
     return e;
   }
 }

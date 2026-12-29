@@ -123,6 +123,21 @@ func (e *questionTestEnv) postWithBody(t *testing.T, body string) (int, string) 
 	return resp.StatusCode, string(raw)
 }
 
+// postFull is postWithBody plus the response headers.
+func (e *questionTestEnv) postFull(t *testing.T, body string) (int, string, http.Header) {
+	t.Helper()
+	req, _ := http.NewRequest("POST", e.url+"/api/sessions/"+e.id+"/question-respond", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Error(err)
+		return -1, "", nil
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(raw), resp.Header
+}
+
 func (e *questionTestEnv) assertKeys(t *testing.T, want []string) {
 	t.Helper()
 	if want == nil {
@@ -273,9 +288,10 @@ func TestQuestionRespond_MultiQuestionSendErrorStops(t *testing.T) {
 		return nil
 	}
 
-	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0},{"option_index":0}]}`)
-	if resp.StatusCode != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", resp.StatusCode)
+	code, text := e.postWithBody(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0},{"option_index":0}]}`)
+	// Q1's keys already reached the TUI, so this is a partial delivery.
+	if code != http.StatusConflict || !strings.Contains(text, "pty closed") {
+		t.Fatalf("status = %d (%q), want 409 naming the send error", code, text)
 	}
 	// Q1's DOWN ENTER went through; the failing third key aborts the rest.
 	e.assertKeys(t, []string{keyDown, keyEnter})
@@ -535,55 +551,253 @@ func TestQuestionRespond_PermissionPendingMidSequenceStops(t *testing.T) {
 }
 
 // --- Retrying after a failed delivery --------------------------------------
+//
+// Keys are relative (Down moves focus, Enter advances), so a retry replays the
+// whole sequence from Q1/option 0. That is only safe when no key reached the
+// PTY. Once any key was delivered the TUI has moved on: the claim is kept and
+// the user is told to finish in the terminal.
 
-func TestQuestionRespond_RetryAfterSendKeysFailure(t *testing.T) {
+const q2Body = `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0}]}`
+
+func (e *questionTestEnv) assertClaimed(t *testing.T, want bool) {
+	t.Helper()
+	pq := e.s.pendingQuestions.Get(e.id)
+	if pq == nil {
+		t.Fatal("pending question must be kept")
+	}
+	e.s.pendingQuestions.mu.Lock()
+	got := pq.claimed
+	e.s.pendingQuestions.mu.Unlock()
+	if got != want {
+		t.Errorf("claimed = %v, want %v", got, want)
+	}
+}
+
+func TestQuestionRespond_SendKeysFailureAfterEnterRefusesRetry(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
 	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
 	calls := 0
 	e.mock.OnSendKeys = func(_, _ string) error {
 		calls++
-		if calls == 3 {
+		if calls == 3 { // Q2's Enter, after Q1's Enter reached the PTY
 			return errors.New("pty busy")
 		}
 		return nil
 	}
-	body := `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0}]}`
-	if code, _ := e.postWithBody(t, body); code != http.StatusInternalServerError {
-		t.Fatalf("first attempt: status = %d, want 500", code)
+	code, text, hdr := e.postFull(t, q2Body)
+	if code != http.StatusConflict || !strings.Contains(text, "partially delivered") {
+		t.Fatalf("first attempt: status = %d (%q), want 409 partially delivered", code, text)
 	}
+	if hdr.Get("X-Question-Partial-Delivery") != "1" {
+		t.Error("partial delivery must set X-Question-Partial-Delivery: 1")
+	}
+	e.assertKeys(t, []string{keyDown, keyEnter})
+	e.assertClaimed(t, true)
 	e.mock.OnSendKeys = nil
 
-	code, text := e.postWithBody(t, body)
-	if code != http.StatusOK {
-		t.Fatalf("retry: status = %d (%s), want 200 — the failed attempt must release its claim", code, text)
+	code, text = e.postWithBody(t, q2Body)
+	if code != http.StatusConflict || !strings.Contains(text, errQuestionClaimed.Error()) {
+		t.Fatalf("retry: status = %d (%q), want 409 %q", code, text, errQuestionClaimed.Error())
 	}
-	e.assertKeys(t, []string{keyDown, keyEnter, keyDown, keyEnter, keyEnter, keyEnter})
+	e.assertKeys(t, []string{keyDown, keyEnter}) // nothing replayed
 }
 
-func TestQuestionRespond_RetryAfterPermissionClears(t *testing.T) {
+func TestQuestionRespond_SendKeysFailureBeforeAnyKeyAllowsRetry(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
+	e.mock.OnSendKeys = func(_, _ string) error { return errors.New("pty busy") }
+	code, _, hdr := e.postFull(t, q2Body)
+	if code != http.StatusInternalServerError {
+		t.Fatalf("first attempt: status = %d, want 500", code)
+	}
+	if hdr.Get("X-Question-Partial-Delivery") != "" {
+		t.Error("nothing was delivered; must not report partial delivery")
+	}
+	e.assertKeys(t, nil)
+	e.assertClaimed(t, false)
+	e.mock.OnSendKeys = nil
+
+	code, text := e.postWithBody(t, q2Body)
+	if code != http.StatusOK {
+		t.Fatalf("retry: status = %d (%s), want 200", code, text)
+	}
+	e.assertKeys(t, []string{keyDown, keyEnter, keyEnter, keyEnter})
+	if e.s.pendingQuestions.Get(e.id) != nil {
+		t.Error("successful retry must clear the pending question")
+	}
+}
+
+func TestQuestionRespond_PermissionAfterEnterRefusesRetry(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
 	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
 	sent := 0
 	e.mock.OnSendKeys = func(_, _ string) error {
 		sent++
-		if sent == 2 {
+		if sent == 2 { // Q1's Enter
 			e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash"})
 		}
 		return nil
 	}
-	body := `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0}]}`
-	if code, _ := e.postWithBody(t, body); code != http.StatusConflict {
-		t.Fatalf("first attempt: status = %d, want 409", code)
+	code, text := e.postWithBody(t, q2Body)
+	if code != http.StatusConflict || !strings.Contains(text, "partially delivered") {
+		t.Fatalf("first attempt: status = %d (%q), want 409 partially delivered", code, text)
 	}
+	e.assertKeys(t, []string{keyDown, keyEnter})
+	e.assertClaimed(t, true)
 	e.mock.OnSendKeys = nil
 	e.s.permissions.Delete(e.id)
 
-	code, text := e.postWithBody(t, body)
+	code, text = e.postWithBody(t, q2Body)
+	if code != http.StatusConflict || !strings.Contains(text, errQuestionClaimed.Error()) {
+		t.Fatalf("retry: status = %d (%q), want 409 %q", code, text, errQuestionClaimed.Error())
+	}
+	e.assertKeys(t, []string{keyDown, keyEnter})
+}
+
+func TestQuestionRespond_PermissionBeforeAnyKeyAllowsRetry(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
+	e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash"})
+
+	code, text := e.postWithBody(t, q2Body)
+	if code != http.StatusConflict || strings.Contains(text, "partially delivered") {
+		t.Fatalf("first attempt: status = %d (%q), want plain 409", code, text)
+	}
+	// The guard runs before every key, not only before Enter.
+	e.assertKeys(t, nil)
+	e.assertClaimed(t, false)
+	e.s.permissions.Delete(e.id)
+
+	code, text = e.postWithBody(t, q2Body)
 	if code != http.StatusOK {
 		t.Fatalf("retry: status = %d (%s), want 200", code, text)
 	}
+	e.assertKeys(t, []string{keyDown, keyEnter, keyEnter, keyEnter})
+}
+
+func TestQuestionRespond_PermissionBetweenArrowsStops(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(3, false))
+	sent := 0
+	e.mock.OnSendKeys = func(_, _ string) error {
+		sent++
+		if sent == 1 {
+			e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash"})
+		}
+		return nil
+	}
+	code, text := e.postWithBody(t, `{"tool_use_id":"toolu_q1","option_index":2}`)
+	if code != http.StatusConflict || !strings.Contains(text, "partially delivered") {
+		t.Fatalf("status = %d (%q), want 409 partially delivered", code, text)
+	}
+	e.assertKeys(t, []string{keyDown}) // second Down withheld
+	e.assertClaimed(t, true)
+}
+
+// --- Success cleanup -----------------------------------------------------------
+
+func TestQuestionRespond_SuccessBroadcastsQuestionCleared(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(2, false))
+	b := e.mock.GetBroadcaster(e.id)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+
+	if code, text := e.postWithBody(t, `{"tool_use_id":"toolu_q1","option_index":0}`); code != http.StatusOK {
+		t.Fatalf("status = %d (%s)", code, text)
+	}
+	select {
+	case msg := <-ch:
+		if !strings.Contains(msg, `"question_cleared"`) {
+			t.Errorf("broadcast = %s, want question_cleared", msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("question_cleared not broadcast")
+	}
+}
+
+func TestQuestionRespond_NewerQuestionSurvivesSuccess(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(2, false))
+	b := e.mock.GetBroadcaster(e.id)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+	e.mock.OnSendKeys = func(_, seq string) error {
+		if seq == keyEnter {
+			// The answer lands and Claude asks the next question before the
+			// handler cleans up.
+			e.s.pendingQuestions.Set(e.id, &PendingQuestion{ToolUseID: "toolu_q2", Questions: []PendingQuestionItem{storedQuestion(2, false)}})
+		}
+		return nil
+	}
+
+	if code, text := e.postWithBody(t, `{"tool_use_id":"toolu_q1","option_index":0}`); code != http.StatusOK {
+		t.Fatalf("status = %d (%s)", code, text)
+	}
+	if pq := e.s.pendingQuestions.Get(e.id); pq == nil || pq.ToolUseID != "toolu_q2" {
+		t.Fatalf("newer question must survive cleanup, got %+v", pq)
+	}
+	select {
+	case msg := <-ch:
+		t.Errorf("no question_cleared expected for the newer question, got %s", msg)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// --- Request validation ----------------------------------------------------------
+
+func TestQuestionRespond_ValidationBranches(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(2, false), storedQuestion(2, true))
+
+	for _, tc := range []struct{ name, body, want string }{
+		{"invalid json", `{`, "invalid json"},
+		{"no answers", `{"tool_use_id":"toolu_q1"}`, "missing answers or option_index"},
+		{"single missing option_index", `{"tool_use_id":"toolu_q1","answers":[{},{"option_indexes":[0]}]}`, "missing option_index"},
+		{"single Other without text", `{"tool_use_id":"toolu_q1","answers":[{"option_index":-1,"text":"  "},{"option_indexes":[0]}]}`, "needs text"},
+		{"multi nothing selected", `{"tool_use_id":"toolu_q1","answers":[{"option_index":0},{"option_indexes":[],"text":" "}]}`, "select at least one option"},
+		{"control chars", `{"tool_use_id":"toolu_q1","answers":[{"option_index":-1,"text":"a\rb"},{"option_indexes":[0]}]}`, "control characters"},
+	} {
+		code, text := e.postWithBody(t, tc.body)
+		if code != http.StatusBadRequest || !strings.Contains(text, tc.want) {
+			t.Errorf("%s: status = %d (%q), want 400 containing %q", tc.name, code, text, tc.want)
+		}
+	}
+	e.assertKeys(t, nil)
+	e.assertClaimed(t, false)
+}
+
+func TestQuestionRespond_MultiSelectSingleIndexFallback(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(3, true))
+
+	// An older client sends option_index for a stored multi-select question.
+	if code, text := e.postWithBody(t, `{"tool_use_id":"toolu_q1","option_index":1}`); code != http.StatusOK {
+		t.Fatalf("status = %d (%s)", code, text)
+	}
+	e.assertKeys(t, []string{keyDown, keySpace, keyDown, keyDown, keyDown, keyEnter, keyEnter})
+}
+
+func TestQuestionRespond_OversizedBodyRejected(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(2, false))
+
+	big := strings.Repeat("x", maxQuestionRespondBody+1)
+	code, _ := e.postWithBody(t, `{"tool_use_id":"toolu_q1","option_index":-1,"text":"`+big+`"}`)
+	if code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", code)
+	}
+	e.assertKeys(t, nil)
 }
 
 // --- Multi-select "Other" ----------------------------------------------------
@@ -642,8 +856,8 @@ func TestQuestionRespond_LegacyOtherResolvedBetweenEntersStops(t *testing.T) {
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("status = %d, want 409", resp.StatusCode)
 	}
-	// The final submitting Enter is withheld.
-	e.assertKeys(t, []string{keyDown, keyDown, keyEnter, "mine"})
+	// The per-key guard withholds the text and the final submitting Enter.
+	e.assertKeys(t, []string{keyDown, keyDown, keyEnter})
 }
 
 func TestQuestionRespond_PermissionBeforeReviewSubmitStops(t *testing.T) {

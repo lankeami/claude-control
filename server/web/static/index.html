@@ -802,12 +802,15 @@
                                       @click="clearQuestionSelection(msg, qi)">change</button>
                             </div>
                           </div>
-                          <div class="question-answered" x-show="msg.answered">
+                          <div class="question-answered" x-show="msg.answered && !msg.partiallyDelivered">
                             <span style="color:var(--green);">&#10003;</span>
                             <span x-text="'Answered: ' + ((msg.answerTexts || {})[qi] || '')"></span>
                           </div>
                         </div>
                       </template>
+                      <div class="question-partial" x-show="msg.partiallyDelivered" style="margin-top:8px;color:var(--yellow, #d29922);font-size:13px;">
+                        &#9888; Only part of this answer reached Claude. Finish answering in the terminal.
+                      </div>
                       <div x-show="!msg.answered && questionNeedsSubmitButton(msg) && allQuestionsSelected(msg)" style="margin-top:12px;text-align:right;">
                         <button class="question-option-btn" style="display:inline-flex;padding:8px 20px;font-weight:600;"
                                 @click="submitAllQuestionAnswers(msg)">

@@ -22,10 +22,8 @@ type questionAnswer struct {
 	// OptionIndexes are the options toggled on for a multi-select question.
 	OptionIndexes []int  `json:"option_indexes"`
 	Text          string `json:"text"`
-	// OptionCount and MultiSelect are accepted for backward compatibility but
-	// ignored: the server-held question is authoritative.
-	OptionCount int  `json:"option_count"`
-	MultiSelect bool `json:"multi_select"`
+	// Older clients also send option_count / multi_select. They are not
+	// decoded at all: the server-held question is authoritative.
 }
 
 // questionPlan is a validated answer, ready to turn into keystrokes.
@@ -42,6 +40,10 @@ type questionPlan struct {
 // or a permission dialog took over the TUI mid-sequence.
 var errQuestionAborted = errors.New("question was resolved or a permission request is pending; stopped sending keys")
 
+// partialDeliveryHeader marks a 409 where some keys already reached the TUI,
+// so the web card must not offer a retry.
+const partialDeliveryHeader = "X-Question-Partial-Delivery"
+
 // hasControlChars reports whether s contains a control character. Free text is
 // written to the PTY verbatim, so a \r or an escape sequence would act as a
 // keystroke and knock the dialog out of step with the remaining answers.
@@ -56,6 +58,9 @@ func hasControlChars(s string) bool {
 // its default "Submit answers" button. Vars so tests can shorten them.
 // questionKeyDelay is the pause after each keystroke sent to the dialog.
 const questionKeyDelay = 30 * time.Millisecond
+
+// maxQuestionRespondBody caps the request body; answers are a few short strings.
+const maxQuestionRespondBody = 64 << 10
 
 var (
 	questionAdvanceDelay = 400 * time.Millisecond
@@ -154,7 +159,13 @@ func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 		OptionIndex *int             `json:"option_index"`
 		Text        string           `json:"text"`
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxQuestionRespondBody)
 	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
@@ -204,10 +215,19 @@ func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sendErr := s.sendQuestionAnswers(sessionID, raw.ToolUseID, plans)
+	delivered, sendErr := s.sendQuestionAnswers(sessionID, raw.ToolUseID, plans)
+	if sendErr != nil && delivered > 0 {
+		// Keys are relative, so once any reached the TUI a retry would replay
+		// from Q1/option 0 against a dialog that has already moved on and
+		// answer the wrong question. Keep the claim (further responses get
+		// 409) and hand the rest to the terminal.
+		w.Header().Set(partialDeliveryHeader, "1")
+		http.Error(w, fmt.Sprintf("answer partially delivered (%v); finish in the terminal", sendErr), http.StatusConflict)
+		return
+	}
 	if sendErr != nil {
-		// Release the claim so the web card can retry once the PTY recovers
-		// or the permission dialog clears.
+		// Nothing reached the PTY: release the claim so the web card can
+		// retry once the PTY recovers or the permission dialog clears.
 		s.pendingQuestions.Unclaim(sessionID, raw.ToolUseID)
 	}
 	if errors.Is(sendErr, errQuestionAborted) {
@@ -227,9 +247,10 @@ func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
-// sendQuestionAnswers drives the AskUserQuestion dialog. Before every Enter it
-// re-checks that the question is still pending and no permission dialog has
-// appeared, so a question answered in the TUI can't swallow our keys.
+// sendQuestionAnswers drives the AskUserQuestion dialog and returns how many
+// keystrokes reached the PTY. Before every key it re-checks that the question
+// is still pending and no permission dialog has appeared, so a question
+// answered in the TUI (or a dialog that took over) can't swallow our keys.
 //
 // Dialog behaviour (CLI 2.1+):
 //   - single-select: Down to the option, Enter selects and advances. "Other"
@@ -239,19 +260,18 @@ func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 //     button, whose Enter advances.
 //   - after the last question a "Review your answers" screen appears unless
 //     the dialog is one single-select question; Enter submits it.
-func (s *Server) sendQuestionAnswers(sessionID, toolUseID string, plans []questionPlan) error {
+func (s *Server) sendQuestionAnswers(sessionID, toolUseID string, plans []questionPlan) (int, error) {
+	delivered := 0
 	send := func(seq string) error {
-		if err := s.manager.SendKeys(sessionID, seq); err != nil {
-			return err
-		}
-		time.Sleep(questionKeyDelay)
-		return nil
-	}
-	enter := func() error {
 		if !s.pendingQuestions.IsPending(sessionID, toolUseID) || s.permissions.Get(sessionID) != nil {
 			return errQuestionAborted
 		}
-		return send(keySeqEnter)
+		if err := s.manager.SendKeys(sessionID, seq); err != nil {
+			return err
+		}
+		delivered++
+		time.Sleep(questionKeyDelay)
+		return nil
 	}
 	downs := func(n int) error {
 		for i := 0; i < n; i++ {
@@ -261,77 +281,76 @@ func (s *Server) sendQuestionAnswers(sessionID, toolUseID string, plans []questi
 		}
 		return nil
 	}
-
-	// Legacy single-question "Other": select the row, wait for the input to
-	// appear, then type and submit.
-	if len(plans) == 1 && !plans[0].multi && plans[0].other {
-		p := plans[0]
-		if err := downs(p.optionCount); err != nil {
-			return err
-		}
-		if err := enter(); err != nil {
-			return err
-		}
-		time.Sleep(100 * time.Millisecond)
-		if err := send(p.text); err != nil {
-			return err
-		}
-		return enter()
-	}
-
-	for i, p := range plans {
-		if i > 0 {
-			time.Sleep(questionAdvanceDelay)
-		}
-		if p.multi {
-			cursor := 0
-			for _, idx := range p.indexes {
-				if err := downs(idx - cursor); err != nil {
-					return err
-				}
-				if err := send(keySeqToggle); err != nil {
-					return err
-				}
-				cursor = idx
-			}
-			if p.other {
-				if err := downs(p.optionCount - cursor); err != nil {
-					return err
-				}
-				if err := send(p.text); err != nil {
-					return err
-				}
-				cursor = p.optionCount
-			}
-			// Down to the "Other" row, then once more onto Next/Submit.
-			if err := downs(p.optionCount - cursor + 1); err != nil {
+	err := func() error {
+		// Legacy single-question "Other": select the row, wait for the input
+		// to appear, then type and submit.
+		if len(plans) == 1 && !plans[0].multi && plans[0].other {
+			p := plans[0]
+			if err := downs(p.optionCount); err != nil {
 				return err
 			}
-		} else {
-			arrows := p.index
-			if p.other {
-				arrows = p.optionCount
-			}
-			if err := downs(arrows); err != nil {
+			if err := send(keySeqEnter); err != nil {
 				return err
 			}
-			if p.other {
-				if err := send(p.text); err != nil {
+			time.Sleep(100 * time.Millisecond)
+			if err := send(p.text); err != nil {
+				return err
+			}
+			return send(keySeqEnter)
+		}
+
+		for i, p := range plans {
+			if i > 0 {
+				time.Sleep(questionAdvanceDelay)
+			}
+			if p.multi {
+				cursor := 0
+				for _, idx := range p.indexes {
+					if err := downs(idx - cursor); err != nil {
+						return err
+					}
+					if err := send(keySeqToggle); err != nil {
+						return err
+					}
+					cursor = idx
+				}
+				if p.other {
+					if err := downs(p.optionCount - cursor); err != nil {
+						return err
+					}
+					if err := send(p.text); err != nil {
+						return err
+					}
+					cursor = p.optionCount
+				}
+				// Down to the "Other" row, then once more onto Next/Submit.
+				if err := downs(p.optionCount - cursor + 1); err != nil {
 					return err
 				}
+			} else {
+				arrows := p.index
+				if p.other {
+					arrows = p.optionCount
+				}
+				if err := downs(arrows); err != nil {
+					return err
+				}
+				if p.other {
+					if err := send(p.text); err != nil {
+						return err
+					}
+				}
+			}
+			if err := send(keySeqEnter); err != nil {
+				return err
 			}
 		}
-		if err := enter(); err != nil {
-			return err
-		}
-	}
 
-	if len(plans) == 1 && !plans[0].multi {
-		return nil
-	}
-	time.Sleep(questionSubmitDelay)
-	if !s.pendingQuestions.IsPending(sessionID, toolUseID) || s.permissions.Get(sessionID) != nil {
-		return errQuestionAborted
-	}
-	return s.manager.SendKeys(sessionID, keySeqEnter)
+		if len(plans) == 1 && !plans[0].multi {
+			return nil
+		}
+		time.Sleep(questionSubmitDelay)
+		return send(keySeqEnter) // "Submit answers" on the review screen
+	}()
+	return delivered, err
 }
