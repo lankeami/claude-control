@@ -30,6 +30,7 @@
   <script type="module" src="/jump-to-bottom.js"></script>
   <script type="module" src="/input-routing.js"></script>
   <script type="module" src="/shortcut-insert.js"></script>
+  <script type="module" src="/shortcut-picker-grid.js"></script>
   <script type="module" src="/session-conflict.js"></script>
   <script type="module" src="/agent-tracker.js"></script>
   <script type="module" src="/question-dedup.js"></script>
@@ -972,6 +973,8 @@
                   <div class="shortcut-picker-backdrop" x-show="showShortcutPicker" x-cloak
                        @click="showShortcutPicker = false"></div>
                   <div class="shortcut-picker-popup" x-show="showShortcutPicker" x-cloak
+                       :class="{ 'shortcut-picker-popup--empty': shortcuts.length === 0 }"
+                       :style="{ '--shortcut-cols': shortcutGridCols() }"
                        @click.outside="showShortcutPicker = false">
                     <template x-if="shortcuts.length === 0">
                       <div class="shortcut-picker-empty">No shortcuts configured &mdash; add them in Settings</div>

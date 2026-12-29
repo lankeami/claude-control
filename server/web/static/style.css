@@ -2786,21 +2786,28 @@ body {
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(0,0,0,0.15);
-  /* Wide + tall enough that a full shortcut set fits without scrolling (#399).
-     The popup's containing block is the tiny button wrapper, so the width must
-     be explicit. It is bounded by the .instruction-bar container (100cqw is
-     its content box: the chat column minus its side padding), not the
-     viewport: the chat column clips overflow and shrinks when the Files panel
-     is open. The vw line is the fallback for browsers without cq units. */
-  width: min(720px, calc(100vw - var(--sidebar-width, 260px) - 48px));
-  width: min(720px, 100cqw);
+  /* Near-square grid (#404): app.js sets --shortcut-cols to
+     ceil(n / ceil(sqrt(n))), so the grid leans taller than wide. The popup's
+     containing block is the tiny button wrapper, so it sizes to its columns
+     (max-content) instead. It stays bounded by the .instruction-bar container
+     (100cqw is its content box: the chat column minus its side padding), not
+     the viewport: the chat column clips overflow and shrinks when the Files
+     panel is open. The vw line is the fallback for browsers without cq units.
+     Height stays generous so a full set fits without scrolling (#399). */
+  width: max-content;
+  max-width: min(720px, calc(100vw - var(--sidebar-width, 260px) - 48px));
+  max-width: min(720px, 100cqw);
   max-height: min(70vh, 640px);
   overflow-y: auto;
   z-index: 50;
   padding: 8px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  grid-template-columns: repeat(var(--shortcut-cols, 6), minmax(40px, 56px));
   gap: 4px;
+}
+/* No shortcuts: one wide column so the empty-state message reads on one line. */
+.shortcut-picker-popup--empty {
+  grid-template-columns: minmax(240px, 1fr);
 }
 .shortcut-picker-empty {
   grid-column: 1 / -1;
@@ -2887,7 +2894,9 @@ body {
     border-radius: 16px 16px 0 0;
     padding: 12px;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+    /* Same near-square column count as desktop (#404); tracks share the
+       sheet width and may shrink so a large set never spills sideways. */
+    grid-template-columns: repeat(var(--shortcut-cols, 6), minmax(0, 1fr));
     gap: 6px;
     z-index: 100;
     box-shadow: 0 -4px 24px rgba(0,0,0,0.2);

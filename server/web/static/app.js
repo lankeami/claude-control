@@ -1600,6 +1600,14 @@ document.addEventListener('alpine:init', () => {
 
     // --- End slash commands ---
 
+    // Column count for the shortcut picker grid: near-square, leaning taller
+    // than wide (#404). Fed to CSS as --shortcut-cols.
+    shortcutGridCols() {
+      const n = this.shortcuts.length;
+      if (window._ccShortcutGridDims) return Math.max(1, window._ccShortcutGridDims(n).cols);
+      return Math.max(1, Math.ceil(n / Math.ceil(Math.sqrt(n || 1))));
+    },
+
     insertShortcut(value) {
       const ta = this.$refs.promptInput;
       const focused = ta && document.activeElement === ta;
