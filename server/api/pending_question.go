@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -17,13 +18,27 @@ type PendingQuestionItem struct {
 	Question string                  `json:"question"`
 	Header   string                  `json:"header,omitempty"`
 	Options  []PendingQuestionOption `json:"options"`
+	// MultiSelect is authoritative server-side: the respond handler picks
+	// toggle vs. select keystrokes from the stored question, never from the
+	// client payload.
+	MultiSelect bool `json:"multiSelect,omitempty"`
 }
 
 type PendingQuestion struct {
 	ToolUseID string                `json:"tool_use_id"`
 	Questions []PendingQuestionItem `json:"questions"`
 	CreatedAt time.Time             `json:"created_at"`
+	// claimed is set (under the manager's lock) once a web response has
+	// started delivering keystrokes for this question, so a second response
+	// is refused instead of interleaving keys.
+	claimed bool
 }
+
+// Question claim outcomes.
+var (
+	errQuestionNotPending = errors.New("no matching pending question")
+	errQuestionClaimed    = errors.New("question is already being answered")
+)
 
 type PendingQuestionManager struct {
 	mu      sync.Mutex
@@ -79,9 +94,50 @@ func (pq *PendingQuestionManager) WaitForClear(sessionID string) <-chan struct{}
 	return ch
 }
 
+// Claim atomically marks the session's pending question as being answered.
+// It fails with errQuestionNotPending when nothing is pending or toolUseID
+// does not match, and errQuestionClaimed when another response holds it.
+func (pq *PendingQuestionManager) Claim(sessionID, toolUseID string) error {
+	pq.mu.Lock()
+	defer pq.mu.Unlock()
+	cur := pq.pending[sessionID]
+	if cur == nil || toolUseID == "" || cur.ToolUseID != toolUseID {
+		return errQuestionNotPending
+	}
+	if cur.claimed {
+		return errQuestionClaimed
+	}
+	cur.claimed = true
+	return nil
+}
+
+// IsPending reports whether toolUseID is still the session's pending question.
+func (pq *PendingQuestionManager) IsPending(sessionID, toolUseID string) bool {
+	pq.mu.Lock()
+	defer pq.mu.Unlock()
+	cur := pq.pending[sessionID]
+	return cur != nil && toolUseID != "" && cur.ToolUseID == toolUseID
+}
+
+// DeleteIf clears the pending question only when it is still toolUseID, so a
+// late cleanup can't wipe a newer question. Reports whether it deleted.
+func (pq *PendingQuestionManager) DeleteIf(sessionID, toolUseID string) bool {
+	pq.mu.Lock()
+	defer pq.mu.Unlock()
+	if cur := pq.pending[sessionID]; cur == nil || cur.ToolUseID != toolUseID {
+		return false
+	}
+	pq.deleteLocked(sessionID)
+	return true
+}
+
 func (pq *PendingQuestionManager) Delete(sessionID string) {
 	pq.mu.Lock()
 	defer pq.mu.Unlock()
+	pq.deleteLocked(sessionID)
+}
+
+func (pq *PendingQuestionManager) deleteLocked(sessionID string) {
 	if cur := pq.pending[sessionID]; cur != nil && cur.ToolUseID != "" {
 		pq.resolved[sessionID] = cur.ToolUseID
 	}

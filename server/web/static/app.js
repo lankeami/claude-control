@@ -2793,6 +2793,8 @@ document.addEventListener('alpine:init', () => {
         answered: false,
         selectedOptions: {},
         answerTexts: {},
+        multiSelections: {},
+        multiOtherTexts: {},
         questions,
         timestamp
       });
@@ -2824,10 +2826,29 @@ document.addEventListener('alpine:init', () => {
       delete msg.answerTexts[questionIdx];
     },
 
+    toggleQuestionOption(msg, questionIdx, optionIdx) {
+      if (msg.answered) return;
+      window._ccQuestionAnswers.toggleMultiSelection(msg, questionIdx, optionIdx);
+    },
+
+    isQuestionOptionSelected(msg, questionIdx, optionIdx) {
+      const q = (msg.questions || [])[questionIdx];
+      if (q && q.multiSelect) return ((msg.multiSelections || {})[questionIdx] || []).includes(optionIdx);
+      return (msg.selectedOptions || {})[questionIdx] === optionIdx;
+    },
+
+    questionNeedsSubmitButton(msg) {
+      return window._ccQuestionAnswers.needsSubmitButton(msg);
+    },
+
+    questionAnswerLabel(msg, questionIdx) {
+      return window._ccQuestionAnswers.answerLabel(msg, questionIdx);
+    },
+
     allQuestionsSelected(msg) {
       if (!msg.questions || !msg.selectedOptions) return false;
       for (let i = 0; i < msg.questions.length; i++) {
-        if (msg.selectedOptions[i] === undefined) return false;
+        if (!window._ccQuestionAnswers.questionHasAnswer(msg, i)) return false;
       }
       return true;
     },
@@ -2837,12 +2858,10 @@ document.addEventListener('alpine:init', () => {
       if (!this.allQuestionsSelected(msg)) return;
       msg.answered = true;
       this.pendingQuestion = null;
-      const answers = msg.questions.map((q, qi) => ({
-        option_index: msg.selectedOptions[qi],
-        option_count: q.options.length,
-        text: msg.selectedOptions[qi] === -1 ? (msg.answerTexts[qi] || '') : '',
-        multi_select: !!q.multiSelect
-      }));
+      msg.questions.forEach((q, qi) => {
+        if (q.multiSelect) msg.answerTexts[qi] = this.questionAnswerLabel(msg, qi);
+      });
+      const payload = window._ccQuestionAnswers.buildQuestionResponse(msg);
       try {
         const resp = await fetch(`/api/sessions/${this.selectedSessionId}/question-respond`, {
           method: 'POST',
@@ -2850,7 +2869,7 @@ document.addEventListener('alpine:init', () => {
             'Authorization': `Bearer ${this.apiKey}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ answers })
+          body: JSON.stringify(payload)
         });
         if (!resp.ok) {
           throw new Error((await resp.text()).trim() || `HTTP ${resp.status}`);

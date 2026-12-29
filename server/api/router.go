@@ -56,6 +56,9 @@ type Server struct {
 	// pendingWorktreeEnters maps tool_use_id → sessionID for in-flight
 	// EnterWorktree/ExitWorktree tool calls awaiting their tool_result.
 	pendingWorktreeEnters sync.Map
+	// questionKeyLocks maps sessionID -> *sync.Mutex serializing the
+	// AskUserQuestion keystroke sequence per session.
+	questionKeyLocks sync.Map
 }
 
 func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath string, shutdownFunc func(), serverID string, taskTrigger TaskTrigger, instanceName string) http.Handler {
