@@ -30,12 +30,17 @@ test('desktop popup drops the old 400px / 320px caps', () => {
   assert.doesNotMatch(desktopRule, /max-height:\s*320px/);
 });
 
-test('desktop popup is wide enough for more columns', () => {
-  const width = decl(desktopRule, 'width');
-  assert.ok(width, 'desktop popup should set an explicit width');
-  assert.ok(maxPx(width) >= 640, `width ${width} should allow >= 640px`);
-  // Must stay viewport-bounded so it never spills off-screen.
-  assert.match(width, /vw/);
+test('desktop popup sizes to its near-square grid, capped to the chat column', () => {
+  // #404: width follows the computed column count instead of a fixed 720px,
+  // so the grid is near-square rather than a wide 11-column strip.
+  assert.match(decl(desktopRule, 'width'), /var\(--shortcut-cols/);
+  const caps = [...desktopRule.matchAll(/(?:^|[;{\s])max-width\s*:\s*([^;]+);/g)].map((m) => m[1]);
+  assert.ok(caps.length >= 1, 'desktop popup should set max-width');
+  for (const cap of caps) {
+    assert.ok(maxPx(cap) >= 640, `max-width ${cap} should allow >= 640px`);
+  }
+  // Must stay bounded so it never spills off-screen.
+  assert.ok(caps.some((c) => /vw/.test(c)), 'vw fallback cap missing');
 });
 
 test('desktop popup height is viewport-based, not a small fixed cap', () => {

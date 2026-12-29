@@ -62,14 +62,28 @@ for (const vp of VIEWPORTS) {
         assert.equal(o.rect.w, o.viewport.w, 'sheet spans the width');
         assert.equal(cell().backdropDismiss.pickerOpen, false, 'tapping the backdrop closes the sheet');
       });
+
+      test(`${label}: near-square grid on the phone sheet (#404)`, (t) => {
+        if (skip) return t.skip('playwright not available');
+        const rows = Math.ceil(Math.sqrt(SET.length));
+        assert.equal(cell().open.columns, Math.ceil(SET.length / rows), `${cell().open.columns} columns`);
+      });
     } else {
-      test(`${label}: no backdrop on desktop and more columns than the pre-fix 6`, (t) => {
+      test(`${label}: no backdrop on desktop and a near-square grid (#404)`, (t) => {
         if (skip) return t.skip('playwright not available');
         const o = cell().open;
         assert.equal(o.backdrop.display, 'none');
-        assert.ok(o.columns > 6, `only ${o.columns} columns`);
+        // #404: rows = ceil(sqrt(n)), cols = ceil(n / rows) -> 32 tiles = 6 cols.
+        const rows = Math.ceil(Math.sqrt(SET.length));
+        assert.equal(o.columns, Math.ceil(SET.length / rows), `${o.columns} columns`);
       });
     }
+
+    test(`${label}: picker is display:none before opening and after closing`, (t) => {
+      if (skip) return t.skip('playwright not available');
+      assert.equal(cell().closedBefore, 'none');
+      assert.equal(cell().afterSend.display, 'none');
+    });
 
     test(`${label}: insert-mode tile fills the prompt and keeps the picker open`, (t) => {
       if (skip) return t.skip('playwright not available');

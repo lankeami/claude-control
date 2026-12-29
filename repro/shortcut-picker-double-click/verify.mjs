@@ -99,6 +99,8 @@ async function runCell(browser, server, vp, scheme, shotDir) {
     await page.waitForFunction(() => document.querySelectorAll('.shortcut-picker-item').length > 0, null, { timeout: 15000 });
     await page.waitForTimeout(500);
     const popup = page.locator('.shortcut-picker-popup');
+    const popupDisplay = () => page.evaluate(() => getComputedStyle(document.querySelector('.shortcut-picker-popup')).display);
+    const closedBefore = await popupDisplay();
 
     await press(page.locator('.shortcut-picker-btn'));
     await popup.waitFor({ state: 'visible', timeout: 5000 });
@@ -120,7 +122,7 @@ async function runCell(browser, server, vp, scheme, shotDir) {
     // Send-mode tile: one click/tap sends and closes the picker.
     await press(page.locator('.shortcut-picker-item').nth(SEND_INDEX));
     await page.waitForTimeout(600);
-    const afterSend = { pickerOpen: await popup.isVisible(), sent: sent.slice() };
+    const afterSend = { pickerOpen: await popup.isVisible(), display: await popupDisplay(), sent: sent.slice() };
 
     // Mobile: tapping the backdrop dismisses the sheet.
     let backdropDismiss = null;
@@ -132,7 +134,7 @@ async function runCell(browser, server, vp, scheme, shotDir) {
       backdropDismiss = { pickerOpen: await popup.isVisible() };
     }
 
-    return { name: vp.name, scheme, mobile: vp.mobile, open, afterInsert, afterSend, backdropDismiss, screenshot, pageErrors };
+    return { name: vp.name, scheme, mobile: vp.mobile, closedBefore, open, afterInsert, afterSend, backdropDismiss, screenshot, pageErrors };
   } finally {
     await ctx.close();
   }
