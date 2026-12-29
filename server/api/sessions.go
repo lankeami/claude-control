@@ -127,6 +127,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	if s.manager != nil {
 		s.manager.Teardown(id, 5*time.Second)
 	}
+	s.questionKeyLocks.Delete(id)
 	if err := s.store.DeleteSession(id); err != nil {
 		http.Error(w, `{"error":"internal"}`, http.StatusInternalServerError)
 		return

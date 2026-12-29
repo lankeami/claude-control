@@ -34,6 +34,7 @@
   <script type="module" src="/session-conflict.js"></script>
   <script type="module" src="/agent-tracker.js"></script>
   <script type="module" src="/question-dedup.js"></script>
+  <script type="module" src="/question-answers.js"></script>
   <script type="module" src="/narration-render.js"></script>
   <script type="module" src="/workflow-run-card.js"></script>
   <script type="module" src="/transcript-viewer.js"></script>
@@ -765,17 +766,24 @@
                             <span x-text="q.header"></span>
                           </div>
                           <div class="question-text" x-text="q.question"></div>
+                          <div class="question-hint" x-show="q.multiSelect && !msg.answered" style="color:var(--text-muted);font-size:12px;margin-bottom:4px;">Select all that apply</div>
                           <div class="question-options">
                             <template x-for="(opt, oi) in q.options" :key="oi">
                               <button class="question-option-btn"
-                                      :class="{ selected: (msg.selectedOptions || {})[qi] === oi }"
-                                      :disabled="msg.answered || (msg.selectedOptions || {})[qi] !== undefined"
-                                      @click="selectQuestionOption(msg, qi, oi, opt.label)">
+                                      :class="{ selected: isQuestionOptionSelected(msg, qi, oi) }"
+                                      :aria-pressed="q.multiSelect ? String(isQuestionOptionSelected(msg, qi, oi)) : null"
+                                      :disabled="msg.answered || (!q.multiSelect && (msg.selectedOptions || {})[qi] !== undefined)"
+                                      @click="q.multiSelect ? toggleQuestionOption(msg, qi, oi) : selectQuestionOption(msg, qi, oi, opt.label)">
                                 <span class="option-label" x-text="opt.label"></span>
                                 <span class="option-desc" x-show="opt.description" x-text="opt.description"></span>
                               </button>
                             </template>
-                            <div class="question-other" x-show="!msg.answered && (msg.selectedOptions || {})[qi] === undefined">
+                            <div class="question-other" x-show="!msg.answered && q.multiSelect">
+                              <input type="text" class="question-other-input"
+                                     placeholder="Other (optional)..."
+                                     x-model="msg.multiOtherTexts[qi]">
+                            </div>
+                            <div class="question-other" x-show="!msg.answered && !q.multiSelect && (msg.selectedOptions || {})[qi] === undefined">
                               <div style="display:flex;gap:8px;align-items:center;width:100%;">
                                 <input type="text" class="question-other-input"
                                        placeholder="Other..."
@@ -788,20 +796,23 @@
                                 </button>
                               </div>
                             </div>
-                            <div x-show="!msg.answered && (msg.selectedOptions || {})[qi] !== undefined" style="display:flex;align-items:center;gap:6px;margin-top:4px;">
+                            <div x-show="!msg.answered && !q.multiSelect && (msg.selectedOptions || {})[qi] !== undefined" style="display:flex;align-items:center;gap:6px;margin-top:4px;">
                               <span style="color:var(--green);">&#10003;</span>
                               <span style="color:var(--text-muted);font-size:13px;" x-text="(msg.answerTexts || {})[qi] || ''"></span>
                               <button style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:12px;padding:2px 6px;opacity:0.7;"
                                       @click="clearQuestionSelection(msg, qi)">change</button>
                             </div>
                           </div>
-                          <div class="question-answered" x-show="msg.answered">
+                          <div class="question-answered" x-show="msg.answered && !msg.partiallyDelivered">
                             <span style="color:var(--green);">&#10003;</span>
                             <span x-text="'Answered: ' + ((msg.answerTexts || {})[qi] || '')"></span>
                           </div>
                         </div>
                       </template>
-                      <div x-show="!msg.answered && msg.questions.length > 1 && allQuestionsSelected(msg)" style="margin-top:12px;text-align:right;">
+                      <div class="question-partial" x-show="msg.partiallyDelivered" style="margin-top:8px;color:var(--yellow, #d29922);font-size:13px;">
+                        &#9888; Only part of this answer reached Claude. Finish answering in the terminal.
+                      </div>
+                      <div x-show="!msg.answered && questionNeedsSubmitButton(msg) && allQuestionsSelected(msg)" style="margin-top:12px;text-align:right;">
                         <button class="question-option-btn" style="display:inline-flex;padding:8px 20px;font-weight:600;"
                                 @click="submitAllQuestionAnswers(msg)">
                           Submit Answers

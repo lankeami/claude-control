@@ -2796,16 +2796,7 @@ document.addEventListener('alpine:init', () => {
       if (exists(this.chatMessages, toolUseId)) return false;
       this.pendingQuestion = { toolUseId, questions, timestamp };
       this.pendingQuestionOtherTexts = {};
-      this.chatMessages.push({
-        id: 'question-' + Date.now(),
-        role: 'question',
-        toolUseId,
-        answered: false,
-        selectedOptions: {},
-        answerTexts: {},
-        questions,
-        timestamp
-      });
+      this.chatMessages.push(window._ccQuestionAnswers.newQuestionCard(toolUseId, questions, timestamp));
       this.$nextTick(() => this.scrollToBottom(true));
       return true;
     },
@@ -2834,10 +2825,27 @@ document.addEventListener('alpine:init', () => {
       delete msg.answerTexts[questionIdx];
     },
 
+    toggleQuestionOption(msg, questionIdx, optionIdx) {
+      if (msg.answered) return;
+      window._ccQuestionAnswers.toggleMultiSelection(msg, questionIdx, optionIdx);
+    },
+
+    isQuestionOptionSelected(msg, questionIdx, optionIdx) {
+      return window._ccQuestionAnswers.isQuestionOptionSelected(msg, questionIdx, optionIdx);
+    },
+
+    questionNeedsSubmitButton(msg) {
+      return window._ccQuestionAnswers.needsSubmitButton(msg);
+    },
+
+    questionAnswerLabel(msg, questionIdx) {
+      return window._ccQuestionAnswers.answerLabel(msg, questionIdx);
+    },
+
     allQuestionsSelected(msg) {
       if (!msg.questions || !msg.selectedOptions) return false;
       for (let i = 0; i < msg.questions.length; i++) {
-        if (msg.selectedOptions[i] === undefined) return false;
+        if (!window._ccQuestionAnswers.questionHasAnswer(msg, i)) return false;
       }
       return true;
     },
@@ -2845,30 +2853,21 @@ document.addEventListener('alpine:init', () => {
     async submitAllQuestionAnswers(msg) {
       if (msg.answered || !this.selectedSessionId) return;
       if (!this.allQuestionsSelected(msg)) return;
-      msg.answered = true;
       this.pendingQuestion = null;
-      const answers = msg.questions.map((q, qi) => ({
-        option_index: msg.selectedOptions[qi],
-        option_count: q.options.length,
-        text: msg.selectedOptions[qi] === -1 ? (msg.answerTexts[qi] || '') : '',
-        multi_select: !!q.multiSelect
-      }));
-      try {
-        const resp = await fetch(`/api/sessions/${this.selectedSessionId}/question-respond`, {
+      const sessionId = this.selectedSessionId;
+      const err = await window._ccQuestionAnswers.submitQuestionResponse(msg, (payload) =>
+        fetch(`/api/sessions/${sessionId}/question-respond`, {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${this.apiKey}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ answers })
-        });
-        if (!resp.ok) {
-          throw new Error((await resp.text()).trim() || `HTTP ${resp.status}`);
-        }
-      } catch (e) {
-        console.error('Failed to respond to question:', e);
-        this.toast('Failed to send answer: ' + e.message);
-        msg.answered = false;
+          body: JSON.stringify(payload)
+        })
+      );
+      if (err) {
+        console.error('Failed to respond to question:', err);
+        this.toast('Failed to send answer: ' + err.message);
       }
     },
 

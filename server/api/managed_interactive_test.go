@@ -658,7 +658,7 @@ drainQuestionReady:
 
 	// Simulate the user responding via the question-respond endpoint.
 	respReq, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/question-respond",
-		strings.NewReader(`{"option_index":0,"option_count":2}`))
+		strings.NewReader(`{"tool_use_id":"toolu_test1","option_index":0,"option_count":2}`))
 	respReq.Header.Set("Authorization", "Bearer test-api-key")
 	respReq.Header.Set("Content-Type", "application/json")
 	respResp, err := http.DefaultClient.Do(respReq)

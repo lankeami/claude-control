@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -231,5 +232,76 @@ func TestHasToolResultFor(t *testing.T) {
 	}
 	if hasToolResultFor([]byte(`"plain text"`), "toolu_1") {
 		t.Error("string content must not match")
+	}
+}
+
+func TestPendingQuestionManagerClaim(t *testing.T) {
+	m := NewPendingQuestionManager()
+	if err := m.Claim("s1", "toolu_1"); !errors.Is(err, errQuestionNotPending) {
+		t.Errorf("nothing pending: err = %v, want errQuestionNotPending", err)
+	}
+	m.Set("s1", &PendingQuestion{ToolUseID: "toolu_1"})
+	if err := m.Claim("s1", ""); !errors.Is(err, errQuestionNotPending) {
+		t.Errorf("empty id: err = %v, want errQuestionNotPending", err)
+	}
+	if err := m.Claim("s1", "toolu_other"); !errors.Is(err, errQuestionNotPending) {
+		t.Errorf("mismatched id: err = %v, want errQuestionNotPending", err)
+	}
+	if err := m.Claim("s1", "toolu_1"); err != nil {
+		t.Fatalf("first claim: %v", err)
+	}
+	if err := m.Claim("s1", "toolu_1"); !errors.Is(err, errQuestionClaimed) {
+		t.Errorf("second claim: err = %v, want errQuestionClaimed", err)
+	}
+	m.Unclaim("s1", "toolu_other") // wrong id: no effect
+	if err := m.Claim("s1", "toolu_1"); !errors.Is(err, errQuestionClaimed) {
+		t.Errorf("unclaim with wrong id must not release: err = %v", err)
+	}
+	m.Unclaim("s1", "toolu_1")
+	if err := m.Claim("s1", "toolu_1"); err != nil {
+		t.Errorf("claim after unclaim: %v", err)
+	}
+}
+
+func TestPendingQuestionManagerIsPending(t *testing.T) {
+	m := NewPendingQuestionManager()
+	if m.IsPending("s1", "toolu_1") {
+		t.Error("nothing pending")
+	}
+	m.Set("s1", &PendingQuestion{ToolUseID: "toolu_1"})
+	if !m.IsPending("s1", "toolu_1") {
+		t.Error("toolu_1 should be pending")
+	}
+	if m.IsPending("s1", "") || m.IsPending("s1", "toolu_2") || m.IsPending("s2", "toolu_1") {
+		t.Error("empty, mismatched or cross-session ids must not be pending")
+	}
+}
+
+func TestPendingQuestionManagerDeleteIf(t *testing.T) {
+	m := NewPendingQuestionManager()
+	if m.DeleteIf("s1", "toolu_1") {
+		t.Error("DeleteIf with nothing pending must report false")
+	}
+	m.Set("s1", &PendingQuestion{ToolUseID: "toolu_2"})
+	if m.DeleteIf("s1", "toolu_1") {
+		t.Error("DeleteIf must not delete a newer question")
+	}
+	if m.Get("s1") == nil {
+		t.Fatal("newer question was wiped")
+	}
+	ch := m.WaitForClear("s1")
+	if !m.DeleteIf("s1", "toolu_2") {
+		t.Fatal("DeleteIf of the pending id must report true")
+	}
+	if m.Get("s1") != nil {
+		t.Error("question should be gone")
+	}
+	select {
+	case <-ch:
+	default:
+		t.Error("DeleteIf must signal WaitForClear")
+	}
+	if m.Set("s1", &PendingQuestion{ToolUseID: "toolu_2"}) {
+		t.Error("DeleteIf must record the id as resolved")
 	}
 }

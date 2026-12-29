@@ -1026,6 +1026,12 @@ func (s *Server) waitForTurnEnd(sessionID string, stopCh <-chan struct{}, done <
 // of the same tool_use_id (PreToolUse hook + transcript flush at resolution)
 // are dropped by the manager.
 func (s *Server) registerPendingQuestion(sessionID string, pq *PendingQuestion, source string) {
+	if pq.ToolUseID == "" {
+		// Still surfaced (so the turn loop unblocks and the card can be
+		// dismissed or answered in the TUI), but /question-respond requires a
+		// tool_use_id, so it can't be answered from the web.
+		log.Printf("session %s: AskUserQuestion via %s has no tool_use_id; web answers will be refused", sessionID, source)
+	}
 	if !s.pendingQuestions.Set(sessionID, pq) {
 		return
 	}
