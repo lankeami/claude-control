@@ -24,9 +24,9 @@ test('picker tiles get an insert modifier class and ✎ title', () => {
   assert.match(html, /sc\.mode === 'insert' \? '✎ ' \+ sc\.value/);
 });
 
-test('insert tiles have a blue outline with no fill and a blue hover', () => {
+test('insert tiles have a blue outline and a stronger blue hover', () => {
   assert.match(css, /\.shortcut-picker-item--insert\s*\{[^}]*border:[^;]*rgba\(59,\s*130,\s*246,\s*0\.8\)/);
-  assert.match(css, /\.shortcut-picker-item--insert:hover\s*\{[^}]*rgba\(59,\s*130,\s*246/);
+  assert.match(css, /\.shortcut-picker-item--insert:hover\s*\{[^}]*background:\s*var\(--active-fill-hover\)/);
 });
 
 test('sendShortcut handles insert mode before closing the picker', () => {

@@ -15,6 +15,10 @@
   --card-pending-bg: #f0fdf4;
   --card-pending-border: #16a34a;
   --item-bg: rgba(255, 255, 255, 0.7);
+  /* Light blue "active" fill shared by the recently-active session row and
+     insert-mode shortcut tiles (#406). Hover is the same blue, stronger. */
+  --active-fill: rgba(37, 99, 235, 0.08);
+  --active-fill-hover: rgba(37, 99, 235, 0.18);
   --sidebar-width: 260px;
 }
 
@@ -27,8 +31,9 @@
     --border: #333333;
     --card-pending-bg: #0a2614;
     --item-bg: rgba(255, 255, 255, 0.08);
+    --active-fill: rgba(37, 99, 235, 0.15);
+    --active-fill-hover: rgba(37, 99, 235, 0.28);
   }
-  .session-item.recently-active { background: rgba(37, 99, 235, 0.15); }
 }
 
 body {
@@ -153,7 +158,7 @@ body {
   transition: background 0.1s;
   background: var(--item-bg);
 }
-.session-item.recently-active { background: rgba(37, 99, 235, 0.08); border-left: 3px solid var(--accent); }
+.session-item.recently-active { background: var(--active-fill); border-left: 3px solid var(--accent); }
 .session-item:hover { background: var(--border); }
 .session-item.active { background: var(--accent); color: #fff; border-left: none; }
 
@@ -2861,12 +2866,15 @@ body {
   background: rgba(34, 197, 94, 0.25);
 }
 
+/* Insert-mode tiles share the recently-active session row's light blue fill
+   via --active-fill (#406); hover steps up the same blue so it stays
+   distinguishable. Both values are retuned per theme on :root. */
 .shortcut-picker-item--insert {
   border: 2px solid rgba(59, 130, 246, 0.8);
-  background: none;
+  background: var(--active-fill);
 }
 .shortcut-picker-item--insert:hover {
-  background: rgba(59, 130, 246, 0.12);
+  background: var(--active-fill-hover);
 }
 
 /* Shortcut picker backdrop — hidden on desktop */
