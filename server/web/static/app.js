@@ -2786,18 +2786,7 @@ document.addEventListener('alpine:init', () => {
       if (exists(this.chatMessages, toolUseId)) return false;
       this.pendingQuestion = { toolUseId, questions, timestamp };
       this.pendingQuestionOtherTexts = {};
-      this.chatMessages.push({
-        id: 'question-' + Date.now(),
-        role: 'question',
-        toolUseId,
-        answered: false,
-        selectedOptions: {},
-        answerTexts: {},
-        multiSelections: {},
-        multiOtherTexts: {},
-        questions,
-        timestamp
-      });
+      this.chatMessages.push(window._ccQuestionAnswers.newQuestionCard(toolUseId, questions, timestamp));
       this.$nextTick(() => this.scrollToBottom(true));
       return true;
     },
@@ -2832,9 +2821,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     isQuestionOptionSelected(msg, questionIdx, optionIdx) {
-      const q = (msg.questions || [])[questionIdx];
-      if (q && q.multiSelect) return ((msg.multiSelections || {})[questionIdx] || []).includes(optionIdx);
-      return (msg.selectedOptions || {})[questionIdx] === optionIdx;
+      return window._ccQuestionAnswers.isQuestionOptionSelected(msg, questionIdx, optionIdx);
     },
 
     questionNeedsSubmitButton(msg) {
@@ -2856,28 +2843,21 @@ document.addEventListener('alpine:init', () => {
     async submitAllQuestionAnswers(msg) {
       if (msg.answered || !this.selectedSessionId) return;
       if (!this.allQuestionsSelected(msg)) return;
-      msg.answered = true;
       this.pendingQuestion = null;
-      msg.questions.forEach((q, qi) => {
-        if (q.multiSelect) msg.answerTexts[qi] = this.questionAnswerLabel(msg, qi);
-      });
-      const payload = window._ccQuestionAnswers.buildQuestionResponse(msg);
-      try {
-        const resp = await fetch(`/api/sessions/${this.selectedSessionId}/question-respond`, {
+      const sessionId = this.selectedSessionId;
+      const err = await window._ccQuestionAnswers.submitQuestionResponse(msg, (payload) =>
+        fetch(`/api/sessions/${sessionId}/question-respond`, {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${this.apiKey}`,
             'Content-Type': 'application/json'
           },
           body: JSON.stringify(payload)
-        });
-        if (!resp.ok) {
-          throw new Error((await resp.text()).trim() || `HTTP ${resp.status}`);
-        }
-      } catch (e) {
-        console.error('Failed to respond to question:', e);
-        this.toast('Failed to send answer: ' + e.message);
-        msg.answered = false;
+        })
+      );
+      if (err) {
+        console.error('Failed to respond to question:', err);
+        this.toast('Failed to send answer: ' + err.message);
       }
     },
 

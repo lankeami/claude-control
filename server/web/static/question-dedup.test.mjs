@@ -82,12 +82,12 @@ test('question cards carry their toolUseId so cross-path dedup works', () => {
   const defIdx = appJs.indexOf('showQuestionCard(toolUseId, questions, timestamp)');
   assert.ok(defIdx > 0, 'showQuestionCard method definition present');
   const fn = appJs.slice(defIdx, defIdx + 1000);
-  assert.match(fn, /role:\s*'question'/);
-  assert.match(fn, /toolUseId/);
+  // The card object is built by newQuestionCard (question-answers.js), whose
+  // tests assert role 'question', the toolUseId, and `answered: false`.
   // Regression: the option buttons bind :disabled="msg.answered". If the
   // message ships without an `answered` key, Alpine renders the buttons
-  // disabled and the card cannot be clicked. It must be defined (false).
-  assert.match(fn, /answered:\s*false/);
+  // disabled and the card cannot be clicked.
+  assert.match(fn, /newQuestionCard\(toolUseId,\s*questions,\s*timestamp\)/);
 });
 
 test('index.html loads the question-dedup module before app.js', () => {

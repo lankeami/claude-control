@@ -6,6 +6,9 @@ import {
   needsSubmitButton,
   toggleMultiSelection,
   answerLabel,
+  isQuestionOptionSelected,
+  newQuestionCard,
+  submitQuestionResponse,
 } from './question-answers.js';
 
 const single = (n) => ({ question: 's', options: Array.from({ length: n }, (_, i) => ({ label: 'o' + i })) });
@@ -76,4 +79,83 @@ test('a lone single-select question auto-submits; anything multi needs the butto
 test('answerLabel joins multi-select labels', () => {
   const msg = { questions: [multi(3)], multiSelections: { 0: [2, 0] }, multiOtherTexts: { 0: 'x' } };
   assert.equal(answerLabel(msg, 0), 'o0, o2, x');
+});
+
+test('answerLabel: single-select returns the stored answer text', () => {
+  const msg = { questions: [single(2)], answerTexts: { 0: 'o1' } };
+  assert.equal(answerLabel(msg, 0), 'o1');
+  assert.equal(answerLabel({ questions: [single(2)], answerTexts: {} }, 0), '');
+});
+
+test('isQuestionOptionSelected: single-select compares the selected index', () => {
+  const msg = { questions: [single(3)], selectedOptions: { 0: 1 } };
+  assert.equal(isQuestionOptionSelected(msg, 0, 1), true);
+  assert.equal(isQuestionOptionSelected(msg, 0, 0), false);
+  assert.equal(isQuestionOptionSelected({ questions: [single(3)] }, 0, 0), false);
+});
+
+test('isQuestionOptionSelected: multi-select checks membership', () => {
+  const msg = { questions: [multi(3)], multiSelections: { 0: [0, 2] } };
+  assert.equal(isQuestionOptionSelected(msg, 0, 2), true);
+  assert.equal(isQuestionOptionSelected(msg, 0, 1), false);
+  assert.equal(isQuestionOptionSelected({ questions: [multi(3)] }, 0, 0), false);
+});
+
+test('newQuestionCard keeps the tool_use_id so the response is bound to it', () => {
+  const card = newQuestionCard('toolu_9', [single(2), multi(3)], 'ts');
+  assert.equal(card.role, 'question');
+  assert.equal(card.toolUseId, 'toolu_9');
+  assert.equal(card.answered, false);
+  assert.deepEqual(card.selectedOptions, {});
+  assert.deepEqual(card.multiSelections, {});
+  assert.deepEqual(card.multiOtherTexts, {});
+  card.selectedOptions[0] = 1;
+  card.multiSelections[1] = [2];
+  assert.equal(buildQuestionResponse(card).tool_use_id, 'toolu_9');
+});
+
+test('submitQuestionResponse posts the payload and keeps the card answered on success', async () => {
+  const msg = newQuestionCard('t', [multi(3)], 'ts');
+  msg.multiSelections[0] = [1];
+  let sent;
+  const err = await submitQuestionResponse(msg, async (payload) => {
+    sent = payload;
+    return { ok: true, status: 200, text: async () => '' };
+  });
+  assert.equal(err, null);
+  assert.equal(msg.answered, true);
+  assert.deepEqual(sent, { tool_use_id: 't', answers: [{ option_indexes: [1], text: '' }] });
+  assert.equal(msg.answerTexts[0], 'o1');
+});
+
+for (const status of [409, 500]) {
+  test(`submitQuestionResponse re-opens the card on HTTP ${status}`, async () => {
+    const msg = newQuestionCard('t', [single(2), single(2)], 'ts');
+    msg.selectedOptions = { 0: 0, 1: 1 };
+    const err = await submitQuestionResponse(msg, async () => ({
+      ok: false,
+      status,
+      text: async () => 'question is already being answered\n',
+    }));
+    assert.ok(err instanceof Error);
+    assert.equal(err.message, 'question is already being answered');
+    assert.equal(msg.answered, false, 'card must be answerable again');
+  });
+}
+
+test('submitQuestionResponse re-opens the card when the request throws', async () => {
+  const msg = newQuestionCard('t', [single(2)], 'ts');
+  msg.selectedOptions = { 0: 0 };
+  const err = await submitQuestionResponse(msg, async () => {
+    throw new Error('offline');
+  });
+  assert.equal(err.message, 'offline');
+  assert.equal(msg.answered, false);
+});
+
+test('submitQuestionResponse falls back to the status when the body is empty', async () => {
+  const msg = newQuestionCard('t', [single(2)], 'ts');
+  msg.selectedOptions = { 0: 0 };
+  const err = await submitQuestionResponse(msg, async () => ({ ok: false, status: 502, text: async () => '' }));
+  assert.equal(err.message, 'HTTP 502');
 });

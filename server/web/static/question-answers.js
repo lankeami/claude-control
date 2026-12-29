@@ -45,6 +45,56 @@ export function answerLabel(msg, qi) {
   return labels.join(', ');
 }
 
+export function isQuestionOptionSelected(msg, qi, oi) {
+  const q = (msg.questions || [])[qi];
+  if (q && q.multiSelect) return ((msg.multiSelections || {})[qi] || []).includes(oi);
+  return (msg.selectedOptions || {})[qi] === oi;
+}
+
+/**
+ * The chat message for a question card. Every path that surfaces a question
+ * goes through this, so the card always carries the tool_use_id the server
+ * requires to accept an answer.
+ */
+export function newQuestionCard(toolUseId, questions, timestamp) {
+  return {
+    id: 'question-' + Date.now(),
+    role: 'question',
+    toolUseId,
+    answered: false,
+    selectedOptions: {},
+    answerTexts: {},
+    multiSelections: {},
+    multiOtherTexts: {},
+    questions,
+    timestamp,
+  };
+}
+
+/**
+ * Marks the card answered and posts its response via post(payload), which
+ * must resolve to a fetch-like Response. On any failure (non-2xx, e.g. a 409
+ * when delivery was aborted, or a network error) the card is re-opened so the
+ * user can answer again. Resolves to null on success, else the Error.
+ */
+export async function submitQuestionResponse(msg, post) {
+  msg.answered = true;
+  if (!msg.answerTexts) msg.answerTexts = {};
+  (msg.questions || []).forEach((q, qi) => {
+    if (q.multiSelect) msg.answerTexts[qi] = answerLabel(msg, qi);
+  });
+  try {
+    const resp = await post(buildQuestionResponse(msg));
+    if (!resp.ok) {
+      throw new Error((await resp.text()).trim() || `HTTP ${resp.status}`);
+    }
+    return null;
+  } catch (e) {
+    msg.answered = false;
+    return e;
+  }
+}
+
 export function buildQuestionResponse(msg) {
   const answers = (msg.questions || []).map((q, qi) => {
     if (q.multiSelect) {
@@ -63,5 +113,8 @@ if (typeof window !== 'undefined') {
     needsSubmitButton,
     toggleMultiSelection,
     answerLabel,
+    isQuestionOptionSelected,
+    newQuestionCard,
+    submitQuestionResponse,
   };
 }
