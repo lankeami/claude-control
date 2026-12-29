@@ -87,8 +87,8 @@ func newQuestionTestEnv(t *testing.T) *questionTestEnv {
 	return &questionTestEnv{s: s, url: ts.URL, id: sess.ID, mock: mock}
 }
 
-// q builds a stored question with n options.
-func q(n int, multi bool) PendingQuestionItem {
+// storedQuestion builds a stored question with n options.
+func storedQuestion(n int, multi bool) PendingQuestionItem {
 	item := PendingQuestionItem{Question: fmt.Sprintf("q%d", n), MultiSelect: multi}
 	for i := 0; i < n; i++ {
 		item.Options = append(item.Options, PendingQuestionOption{Label: fmt.Sprintf("opt%d", i)})
@@ -106,6 +106,21 @@ func (e *questionTestEnv) pend(t *testing.T, items ...PendingQuestionItem) {
 func (e *questionTestEnv) post(t *testing.T, body string) *http.Response {
 	t.Helper()
 	return postQuestionRespond(t, e.url, e.id, body)
+}
+
+// postWithBody posts a response and returns its status code and body text.
+func (e *questionTestEnv) postWithBody(t *testing.T, body string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest("POST", e.url+"/api/sessions/"+e.id+"/question-respond", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Error(err)
+		return -1, ""
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(raw)
 }
 
 func (e *questionTestEnv) assertKeys(t *testing.T, want []string) {
@@ -133,7 +148,7 @@ func assertGap(t *testing.T, times []time.Time, i int, min time.Duration, label 
 func TestQuestionRespond_SingleQuestionUnchanged(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, false))
+	e.pend(t, storedQuestion(3, false))
 
 	resp := e.post(t, `{"tool_use_id":"toolu_q1","option_index":2,"option_count":3}`)
 	if resp.StatusCode != http.StatusOK {
@@ -148,7 +163,7 @@ func TestQuestionRespond_SingleQuestionUnchanged(t *testing.T) {
 func TestQuestionRespond_SingleQuestionViaAnswersArrayUnchanged(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(2, false))
+	e.pend(t, storedQuestion(2, false))
 
 	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":-1,"option_count":2,"text":"mine"}]}`)
 	if resp.StatusCode != http.StatusOK {
@@ -161,7 +176,7 @@ func TestQuestionRespond_SingleQuestionViaAnswersArrayUnchanged(t *testing.T) {
 func TestQuestionRespond_TwoQuestionsPausesAndSubmits(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, false), q(2, false))
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
 
 	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":1,"option_count":3},{"option_index":0,"option_count":2}]}`)
 	if resp.StatusCode != http.StatusOK {
@@ -178,7 +193,7 @@ func TestQuestionRespond_TwoQuestionsPausesAndSubmits(t *testing.T) {
 func TestQuestionRespond_FourQuestionsWithOtherText(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, false), q(2, false), q(2, false), q(4, false))
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false), storedQuestion(2, false), storedQuestion(4, false))
 
 	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[
 		{"option_index":1,"option_count":3},
@@ -206,7 +221,7 @@ func TestQuestionRespond_FourQuestionsWithOtherText(t *testing.T) {
 func TestQuestionRespond_MultiQuestionOtherWithoutTextRejected(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(2, false), q(2, false))
+	e.pend(t, storedQuestion(2, false), storedQuestion(2, false))
 
 	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":0},{"option_index":-1,"text":"  "}]}`)
 	if resp.StatusCode != http.StatusBadRequest {
@@ -218,7 +233,7 @@ func TestQuestionRespond_MultiQuestionOtherWithoutTextRejected(t *testing.T) {
 func TestQuestionRespond_OtherTextWithControlCharsRejected(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(2, false), q(2, false))
+	e.pend(t, storedQuestion(2, false), storedQuestion(2, false))
 
 	for _, body := range []string{
 		`{"tool_use_id":"toolu_q1","answers":[{"option_index":0},{"option_index":-1,"text":"a\rb"}]}`,
@@ -236,7 +251,7 @@ func TestQuestionRespond_OtherTextWithControlCharsRejected(t *testing.T) {
 func TestQuestionRespond_SingleOtherWithControlCharsRejected(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(2, false))
+	e.pend(t, storedQuestion(2, false))
 
 	resp := e.post(t, `{"tool_use_id":"toolu_q1","option_index":-1,"option_count":2,"text":"x\ry"}`)
 	if resp.StatusCode != http.StatusBadRequest {
@@ -248,7 +263,7 @@ func TestQuestionRespond_SingleOtherWithControlCharsRejected(t *testing.T) {
 func TestQuestionRespond_MultiQuestionSendErrorStops(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, false), q(2, false), q(2, false))
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false), storedQuestion(2, false))
 	calls := 0
 	e.mock.OnSendKeys = func(_, _ string) error {
 		calls++
@@ -275,7 +290,7 @@ func TestQuestionRespond_MultiQuestionSendErrorStops(t *testing.T) {
 func TestQuestionRespond_MultiSelectSingleQuestion(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(4, true))
+	e.pend(t, storedQuestion(4, true))
 
 	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_indexes":[2,0]}]}`)
 	if resp.StatusCode != http.StatusOK {
@@ -296,7 +311,7 @@ func TestQuestionRespond_MultiSelectSingleQuestion(t *testing.T) {
 func TestQuestionRespond_MultiSelectWithOtherTextInMultiQuestion(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(2, false), q(3, true))
+	e.pend(t, storedQuestion(2, false), storedQuestion(3, true))
 
 	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_indexes":[1],"text":"extra"}]}`)
 	if resp.StatusCode != http.StatusOK {
@@ -316,7 +331,7 @@ func TestQuestionRespond_MultiSelectWithOtherTextInMultiQuestion(t *testing.T) {
 func TestQuestionRespond_MultiSelectDecidedByStoredQuestion(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, true))
+	e.pend(t, storedQuestion(3, true))
 
 	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":1,"option_count":3,"multi_select":false}]}`)
 	if resp.StatusCode != http.StatusOK {
@@ -329,7 +344,7 @@ func TestQuestionRespond_MultiSelectDecidedByStoredQuestion(t *testing.T) {
 func TestQuestionRespond_MultiSelectNeedsASelection(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, true))
+	e.pend(t, storedQuestion(3, true))
 
 	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_indexes":[]}]}`)
 	if resp.StatusCode != http.StatusBadRequest {
@@ -382,7 +397,7 @@ func TestQuestionRespond_ToolUseIDRequired(t *testing.T) {
 		t.Errorf("no pending question: status = %d, want 409", resp.StatusCode)
 	}
 
-	e.pend(t, q(2, false))
+	e.pend(t, storedQuestion(2, false))
 	if resp := e.post(t, `{"option_index":0,"option_count":2}`); resp.StatusCode != http.StatusConflict {
 		t.Errorf("missing tool_use_id: status = %d, want 409", resp.StatusCode)
 	}
@@ -398,7 +413,7 @@ func TestQuestionRespond_ToolUseIDRequired(t *testing.T) {
 func TestQuestionRespond_ShapeMismatchRejected(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, false), q(2, true))
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, true))
 
 	for _, body := range []string{
 		// wrong answer count
@@ -422,27 +437,33 @@ func TestQuestionRespond_ShapeMismatchRejected(t *testing.T) {
 func TestQuestionRespond_ConcurrentResponsesDoNotInterleave(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, false), q(2, false))
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
 
 	body := `{"tool_use_id":"toolu_q1","answers":[{"option_index":2},{"option_index":1}]}`
 	var wg sync.WaitGroup
 	codes := make([]int, 2)
+	bodies := make([]string, 2)
 	for i := range codes {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			codes[i] = e.post(t, body).StatusCode
+			codes[i], bodies[i] = e.postWithBody(t, body)
 		}(i)
 	}
 	wg.Wait()
 
 	ok, conflict := 0, 0
-	for _, c := range codes {
+	for i, c := range codes {
 		switch c {
 		case http.StatusOK:
 			ok++
 		case http.StatusConflict:
 			conflict++
+			// The loser is refused because the winner already delivered and
+			// cleared the question (it waits on the delivery lock first).
+			if !strings.Contains(bodies[i], errQuestionNotPending.Error()) {
+				t.Errorf("409 body = %q, want %q", bodies[i], errQuestionNotPending.Error())
+			}
 		}
 	}
 	if ok != 1 || conflict != 1 {
@@ -454,7 +475,7 @@ func TestQuestionRespond_ConcurrentResponsesDoNotInterleave(t *testing.T) {
 func TestQuestionRespond_ResolvedMidSequenceStops(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, false), q(2, false))
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
 	sent := 0
 	e.mock.OnSendKeys = func(_, _ string) error {
 		sent++
@@ -475,7 +496,7 @@ func TestQuestionRespond_ResolvedMidSequenceStops(t *testing.T) {
 func TestQuestionRespond_ResolvedBeforeReviewSubmitStops(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, false), q(2, false))
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
 	sent := 0
 	e.mock.OnSendKeys = func(_, _ string) error {
 		sent++
@@ -496,7 +517,7 @@ func TestQuestionRespond_ResolvedBeforeReviewSubmitStops(t *testing.T) {
 func TestQuestionRespond_PermissionPendingMidSequenceStops(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
-	e.pend(t, q(3, false), q(2, false))
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
 	sent := 0
 	e.mock.OnSendKeys = func(_, _ string) error {
 		sent++
@@ -511,4 +532,163 @@ func TestQuestionRespond_PermissionPendingMidSequenceStops(t *testing.T) {
 		t.Fatalf("status = %d, want 409", resp.StatusCode)
 	}
 	e.assertKeys(t, []string{keyDown, keyEnter})
+}
+
+// --- Retrying after a failed delivery --------------------------------------
+
+func TestQuestionRespond_RetryAfterSendKeysFailure(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
+	calls := 0
+	e.mock.OnSendKeys = func(_, _ string) error {
+		calls++
+		if calls == 3 {
+			return errors.New("pty busy")
+		}
+		return nil
+	}
+	body := `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0}]}`
+	if code, _ := e.postWithBody(t, body); code != http.StatusInternalServerError {
+		t.Fatalf("first attempt: status = %d, want 500", code)
+	}
+	e.mock.OnSendKeys = nil
+
+	code, text := e.postWithBody(t, body)
+	if code != http.StatusOK {
+		t.Fatalf("retry: status = %d (%s), want 200 — the failed attempt must release its claim", code, text)
+	}
+	e.assertKeys(t, []string{keyDown, keyEnter, keyDown, keyEnter, keyEnter, keyEnter})
+}
+
+func TestQuestionRespond_RetryAfterPermissionClears(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
+	sent := 0
+	e.mock.OnSendKeys = func(_, _ string) error {
+		sent++
+		if sent == 2 {
+			e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash"})
+		}
+		return nil
+	}
+	body := `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0}]}`
+	if code, _ := e.postWithBody(t, body); code != http.StatusConflict {
+		t.Fatalf("first attempt: status = %d, want 409", code)
+	}
+	e.mock.OnSendKeys = nil
+	e.s.permissions.Delete(e.id)
+
+	code, text := e.postWithBody(t, body)
+	if code != http.StatusOK {
+		t.Fatalf("retry: status = %d (%s), want 200", code, text)
+	}
+}
+
+// --- Multi-select "Other" ----------------------------------------------------
+
+func TestQuestionRespond_MultiSelectOtherOnly(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(3, true))
+
+	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_indexes":[],"text":"note"}]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	e.assertKeys(t, []string{
+		keyDown, keyDown, keyDown, "note", // Other row: typing selects it
+		keyDown,  // Submit button
+		keyEnter, // -> review screen
+		keyEnter, // Submit answers
+	})
+}
+
+func TestQuestionRespond_MultiSelectLastOptionPlusOther(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(3, true))
+
+	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_indexes":[2],"text":"x"}]}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	e.assertKeys(t, []string{
+		keyDown, keyDown, keySpace, // toggle last option
+		keyDown, "x", // Other row
+		keyDown,  // Submit button
+		keyEnter, // -> review screen
+		keyEnter, // Submit answers
+	})
+}
+
+// --- Abort checks --------------------------------------------------------------
+
+func TestQuestionRespond_LegacyOtherResolvedBetweenEntersStops(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(2, false))
+	sent := 0
+	e.mock.OnSendKeys = func(_, _ string) error {
+		sent++
+		if sent == 3 { // the Enter that opens the "Other" input
+			e.s.pendingQuestions.Delete(e.id)
+		}
+		return nil
+	}
+
+	resp := e.post(t, `{"tool_use_id":"toolu_q1","option_index":-1,"text":"mine"}`)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", resp.StatusCode)
+	}
+	// The final submitting Enter is withheld.
+	e.assertKeys(t, []string{keyDown, keyDown, keyEnter, "mine"})
+}
+
+func TestQuestionRespond_PermissionBeforeReviewSubmitStops(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newQuestionTestEnv(t)
+	e.pend(t, storedQuestion(3, false), storedQuestion(2, false))
+	sent := 0
+	e.mock.OnSendKeys = func(_, _ string) error {
+		sent++
+		if sent == 3 { // Q2's Enter, just before the review screen
+			e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash"})
+		}
+		return nil
+	}
+
+	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0}]}`)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", resp.StatusCode)
+	}
+	e.assertKeys(t, []string{keyDown, keyEnter, keyEnter})
+}
+
+// --- Lock cleanup ----------------------------------------------------------------
+
+func TestQuestionKeyLockRemovedOnSessionDelete(t *testing.T) {
+	e := newQuestionTestEnv(t)
+	e.s.questionKeyLock(e.id)
+	if _, ok := e.s.questionKeyLocks.Load(e.id); !ok {
+		t.Fatal("lock should exist after first use")
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /api/sessions/{id}", e.s.handleDeleteSession)
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	req, _ := http.NewRequest("DELETE", ts.URL+"/api/sessions/"+e.id, nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete status = %d", resp.StatusCode)
+	}
+	if _, ok := e.s.questionKeyLocks.Load(e.id); ok {
+		t.Error("questionKeyLocks entry must be removed when the session is deleted")
+	}
 }

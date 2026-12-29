@@ -111,6 +111,17 @@ func (pq *PendingQuestionManager) Claim(sessionID, toolUseID string) error {
 	return nil
 }
 
+// Unclaim releases a claim taken by Claim so the question can be answered
+// again after a failed or aborted delivery. It is a no-op when toolUseID is no
+// longer the pending question.
+func (pq *PendingQuestionManager) Unclaim(sessionID, toolUseID string) {
+	pq.mu.Lock()
+	defer pq.mu.Unlock()
+	if cur := pq.pending[sessionID]; cur != nil && toolUseID != "" && cur.ToolUseID == toolUseID {
+		cur.claimed = false
+	}
+}
+
 // IsPending reports whether toolUseID is still the session's pending question.
 func (pq *PendingQuestionManager) IsPending(sessionID, toolUseID string) bool {
 	pq.mu.Lock()

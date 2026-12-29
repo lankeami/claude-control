@@ -101,12 +101,14 @@ func planQuestionAnswers(stored []PendingQuestionItem, answers []questionAnswer)
 				p.indexes = append(p.indexes, idx)
 			}
 			sort.Ints(p.indexes)
-			p.text = strings.TrimSpace(ans.Text)
-			p.other = p.text != ""
+			// Blank text means no "Other"; non-blank text is typed verbatim.
+			p.other = strings.TrimSpace(ans.Text) != ""
+			if p.other {
+				p.text = ans.Text
+			}
 			if len(p.indexes) == 0 && !p.other {
 				return nil, fmt.Errorf("question %d: select at least one option", i+1)
 			}
-			p.text = ans.Text
 		} else {
 			if ans.OptionIndex == nil {
 				return nil, fmt.Errorf("question %d: missing option_index", i+1)
@@ -141,6 +143,11 @@ func (s *Server) questionKeyLock(sessionID string) *sync.Mutex {
 func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
 
+	// Request contract: tool_use_id is always required and must name the
+	// pending question. Answers go in "answers", one per question. The
+	// top-level option_index/text pair is a shorthand for a single answer
+	// (kept for older clients) and is validated exactly like answers[0]: an
+	// index into the stored options, or -1 for "Other" with text.
 	var raw struct {
 		ToolUseID   string           `json:"tool_use_id"`
 		Answers     []questionAnswer `json:"answers"`
@@ -198,6 +205,11 @@ func (s *Server) handleQuestionRespond(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sendErr := s.sendQuestionAnswers(sessionID, raw.ToolUseID, plans)
+	if sendErr != nil {
+		// Release the claim so the web card can retry once the PTY recovers
+		// or the permission dialog clears.
+		s.pendingQuestions.Unclaim(sessionID, raw.ToolUseID)
+	}
 	if errors.Is(sendErr, errQuestionAborted) {
 		http.Error(w, sendErr.Error(), http.StatusConflict)
 		return
