@@ -123,6 +123,22 @@ func (e *questionTestEnv) postWithBody(t *testing.T, body string) (int, string) 
 	return resp.StatusCode, string(raw)
 }
 
+// assertResolvedNotPartial posts body and expects the "resolved elsewhere"
+// 409: the card's question is gone, so there is nothing left to finish.
+func (e *questionTestEnv) assertResolvedNotPartial(t *testing.T, body string) {
+	t.Helper()
+	code, text, hdr := e.postFull(t, body)
+	if code != http.StatusConflict {
+		t.Fatalf("status = %d (%q), want 409", code, text)
+	}
+	if hdr.Get("X-Question-Resolved") != "1" {
+		t.Error("want X-Question-Resolved: 1")
+	}
+	if hdr.Get("X-Question-Partial-Delivery") != "" || strings.Contains(text, "finish in the terminal") {
+		t.Errorf("a resolved question must not be reported as partial (body %q)", text)
+	}
+}
+
 // postFull is postWithBody plus the response headers.
 func (e *questionTestEnv) postFull(t *testing.T, body string) (int, string, http.Header) {
 	t.Helper()
@@ -408,17 +424,21 @@ func TestQuestionRespond_ToolUseIDRequired(t *testing.T) {
 	shrinkQuestionDelays(t)
 	e := newQuestionTestEnv(t)
 
-	// Nothing pending.
-	if resp := e.post(t, `{"tool_use_id":"toolu_q1","option_index":0}`); resp.StatusCode != http.StatusConflict {
-		t.Errorf("no pending question: status = %d, want 409", resp.StatusCode)
+	// Nothing pending: the card's question was resolved elsewhere.
+	code, _, hdr := e.postFull(t, `{"tool_use_id":"toolu_q1","option_index":0}`)
+	if code != http.StatusConflict || hdr.Get("X-Question-Resolved") != "1" {
+		t.Errorf("no pending question: status = %d resolved=%q, want 409 + X-Question-Resolved", code, hdr.Get("X-Question-Resolved"))
 	}
 
 	e.pend(t, storedQuestion(2, false))
-	if resp := e.post(t, `{"option_index":0,"option_count":2}`); resp.StatusCode != http.StatusConflict {
-		t.Errorf("missing tool_use_id: status = %d, want 409", resp.StatusCode)
+	code, _, hdr = e.postFull(t, `{"option_index":0,"option_count":2}`)
+	if code != http.StatusConflict || hdr.Get("X-Question-Resolved") != "" {
+		t.Errorf("missing tool_use_id: status = %d resolved=%q, want plain 409", code, hdr.Get("X-Question-Resolved"))
 	}
-	if resp := e.post(t, `{"tool_use_id":"toolu_other","option_index":0}`); resp.StatusCode != http.StatusConflict {
-		t.Errorf("mismatched tool_use_id: status = %d, want 409", resp.StatusCode)
+	// A different question is pending, so the card's own one was resolved.
+	code, _, hdr = e.postFull(t, `{"tool_use_id":"toolu_other","option_index":0}`)
+	if code != http.StatusConflict || hdr.Get("X-Question-Resolved") != "1" {
+		t.Errorf("mismatched tool_use_id: status = %d resolved=%q, want 409 + X-Question-Resolved", code, hdr.Get("X-Question-Resolved"))
 	}
 	e.assertKeys(t, nil)
 	if e.s.pendingQuestions.Get(e.id) == nil {
@@ -502,10 +522,7 @@ func TestQuestionRespond_ResolvedMidSequenceStops(t *testing.T) {
 		return nil
 	}
 
-	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0}]}`)
-	if resp.StatusCode != http.StatusConflict {
-		t.Fatalf("status = %d, want 409", resp.StatusCode)
-	}
+	e.assertResolvedNotPartial(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0}]}`)
 	e.assertKeys(t, []string{keyDown, keyEnter})
 }
 
@@ -522,10 +539,7 @@ func TestQuestionRespond_ResolvedBeforeReviewSubmitStops(t *testing.T) {
 		return nil
 	}
 
-	resp := e.post(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0}]}`)
-	if resp.StatusCode != http.StatusConflict {
-		t.Fatalf("status = %d, want 409", resp.StatusCode)
-	}
+	e.assertResolvedNotPartial(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":1},{"option_index":0}]}`)
 	// The review-screen submit is withheld.
 	e.assertKeys(t, []string{keyDown, keyEnter, keyEnter})
 }
@@ -596,9 +610,16 @@ func TestQuestionRespond_SendKeysFailureAfterEnterRefusesRetry(t *testing.T) {
 	e.assertClaimed(t, true)
 	e.mock.OnSendKeys = nil
 
-	code, text = e.postWithBody(t, q2Body)
+	code, text, hdr = e.postFull(t, q2Body)
 	if code != http.StatusConflict || !strings.Contains(text, errQuestionClaimed.Error()) {
 		t.Fatalf("retry: status = %d (%q), want 409 %q", code, text, errQuestionClaimed.Error())
+	}
+	// A card rebuilt after a page reload must lock too, not loop on retries.
+	if hdr.Get("X-Question-Partial-Delivery") != "1" {
+		t.Error("a claimed question must report X-Question-Partial-Delivery: 1")
+	}
+	if !strings.Contains(text, "finish in the terminal") {
+		t.Errorf("retry body = %q, want it to say finish in the terminal", text)
 	}
 	e.assertKeys(t, []string{keyDown, keyEnter}) // nothing replayed
 }
@@ -852,10 +873,7 @@ func TestQuestionRespond_LegacyOtherResolvedBetweenEntersStops(t *testing.T) {
 		return nil
 	}
 
-	resp := e.post(t, `{"tool_use_id":"toolu_q1","option_index":-1,"text":"mine"}`)
-	if resp.StatusCode != http.StatusConflict {
-		t.Fatalf("status = %d, want 409", resp.StatusCode)
-	}
+	e.assertResolvedNotPartial(t, `{"tool_use_id":"toolu_q1","option_index":-1,"text":"mine"}`)
 	// The per-key guard withholds the text and the final submitting Enter.
 	e.assertKeys(t, []string{keyDown, keyDown, keyEnter})
 }
