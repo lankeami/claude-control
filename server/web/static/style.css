@@ -2788,13 +2788,16 @@ body {
   box-shadow: 0 4px 16px rgba(0,0,0,0.15);
   /* Near-square grid (#404): app.js sets --shortcut-cols to
      ceil(n / ceil(sqrt(n))), so the grid leans taller than wide. The popup's
-     containing block is the tiny button wrapper, so it sizes to its columns
-     (max-content) instead. It stays bounded by the .instruction-bar container
-     (100cqw is its content box: the chat column minus its side padding), not
-     the viewport: the chat column clips overflow and shrinks when the Files
-     panel is open. The vw line is the fallback for browsers without cq units.
-     Height stays generous so a full set fits without scrolling (#399). */
-  width: max-content;
+     containing block is the tiny button wrapper, so the width is explicit:
+     exactly --shortcut-cols 56px tracks plus 4px gaps, 8px padding and 1px
+     border. auto-fill then lays out that many columns. It stays bounded by
+     the .instruction-bar container (100cqw is its content box: the chat
+     column minus its side padding), not the viewport: the chat column clips
+     overflow and shrinks when the Files panel is open. When max-width clamps
+     the width, auto-fill drops to the columns that fit at >= 48px, so tiles
+     never overlap. The vw line is the fallback for browsers without cq
+     units. Height stays generous so a full set fits without scrolling (#399). */
+  width: calc(var(--shortcut-cols, 6) * 60px - 4px + 18px);
   max-width: min(720px, calc(100vw - var(--sidebar-width, 260px) - 48px));
   max-width: min(720px, 100cqw);
   max-height: min(70vh, 640px);
@@ -2802,11 +2805,13 @@ body {
   z-index: 50;
   padding: 8px;
   display: grid;
-  grid-template-columns: repeat(var(--shortcut-cols, 6), minmax(40px, 56px));
+  grid-template-columns: repeat(auto-fill, minmax(48px, 56px));
   gap: 4px;
 }
-/* No shortcuts: one wide column so the empty-state message reads on one line. */
-.shortcut-picker-popup--empty {
+/* No shortcuts: one wide column so the empty-state message reads on one line.
+   The compound selector outranks the mobile .shortcut-picker-popup rule. */
+.shortcut-picker-popup.shortcut-picker-popup--empty {
+  width: max-content;
   grid-template-columns: minmax(240px, 1fr);
 }
 .shortcut-picker-empty {
@@ -2894,9 +2899,12 @@ body {
     border-radius: 16px 16px 0 0;
     padding: 12px;
     display: grid;
-    /* Same near-square column count as desktop (#404); tracks share the
-       sheet width and may shrink so a large set never spills sideways. */
-    grid-template-columns: repeat(var(--shortcut-cols, 6), minmax(0, 1fr));
+    /* Same near-square column count as desktop (#404): each track's minimum
+       is 1/--shortcut-cols of the sheet (less 1px of rounding slack), so
+       auto-fill lays out exactly that many columns sharing the width. The
+       48px floor makes auto-fill drop columns instead of shrinking tiles
+       when a large set would not fit. */
+    grid-template-columns: repeat(auto-fill, minmax(max(48px, calc((100% - (var(--shortcut-cols, 6) - 1) * 6px) / var(--shortcut-cols, 6) - 1px)), 1fr));
     gap: 6px;
     z-index: 100;
     box-shadow: 0 -4px 24px rgba(0,0,0,0.2);
@@ -2928,6 +2936,9 @@ body {
     grid-column: 1 / -1;
     padding: 24px;
     font-size: 14px;
+  }
+  .shortcut-picker-popup.shortcut-picker-popup--empty {
+    width: auto;
   }
 }
 

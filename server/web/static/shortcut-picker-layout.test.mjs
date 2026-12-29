@@ -33,7 +33,7 @@ test('desktop popup drops the old 400px / 320px caps', () => {
 test('desktop popup sizes to its near-square grid, capped to the chat column', () => {
   // #404: width follows the computed column count instead of a fixed 720px,
   // so the grid is near-square rather than a wide 11-column strip.
-  assert.equal(decl(desktopRule, 'width'), 'max-content');
+  assert.match(decl(desktopRule, 'width'), /var\(--shortcut-cols/);
   const caps = [...desktopRule.matchAll(/(?:^|[;{\s])max-width\s*:\s*([^;]+);/g)].map((m) => m[1]);
   assert.ok(caps.length >= 1, 'desktop popup should set max-width');
   for (const cap of caps) {

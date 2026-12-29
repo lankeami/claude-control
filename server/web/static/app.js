@@ -1601,11 +1601,13 @@ document.addEventListener('alpine:init', () => {
     // --- End slash commands ---
 
     // Column count for the shortcut picker grid: near-square, leaning taller
-    // than wide (#404). Fed to CSS as --shortcut-cols.
+    // than wide (#404). Fed to CSS as --shortcut-cols. The formula lives only
+    // in shortcut-picker-grid.js (a module, so it runs before this deferred
+    // script); if it failed to load, null drops the property and CSS falls
+    // back to 6 columns.
     shortcutGridCols() {
-      const n = this.shortcuts.length;
-      if (window._ccShortcutGridDims) return Math.max(1, window._ccShortcutGridDims(n).cols);
-      return Math.max(1, Math.ceil(n / Math.ceil(Math.sqrt(n || 1))));
+      const dims = window._ccShortcutGridDims;
+      return dims ? Math.max(1, dims(this.shortcuts.length).cols) : null;
     },
 
     insertShortcut(value) {
