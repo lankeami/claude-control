@@ -58,6 +58,25 @@ func (pm *PermissionManager) DeleteIf(sessionID string, p *PendingPermission) bo
 	return true
 }
 
+// permissionDismissed is sent on a pending request's ResponseCh when the
+// controller dismissed its dialog (a web message's ESC, #414). The waiting
+// long-poll then answers the hook with a harness deny instead of hanging
+// until permissionTimeout.
+const permissionDismissed = "\x00" + string(managed.CauseMessageDismissedPrompt)
+
+// Dismiss clears the session's pending permission when it is still p and
+// ends its long-poll as a harness deny. Reports whether it dismissed p.
+func (pm *PermissionManager) Dismiss(sessionID string, p *PendingPermission) bool {
+	if !pm.DeleteIf(sessionID, p) {
+		return false
+	}
+	select {
+	case p.ResponseCh <- permissionDismissed:
+	default: // already answered; that answer wins
+	}
+	return true
+}
+
 // permissionTimeout is a var so tests can shorten the long-poll.
 var permissionTimeout = 5 * time.Minute
 
@@ -94,13 +113,28 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 	})
 	broadcaster.Send(string(eventJSON))
 
+	// Every cleanup is DeleteIf(pending): a stale long-poll must never clear
+	// a newer request for the same session.
 	select {
 	case decision := <-pending.ResponseCh:
-		s.permissions.Delete(sessionID)
+		s.permissions.DeleteIf(sessionID, pending)
 		w.Header().Set("Content-Type", "application/json")
+		if decision == permissionDismissed {
+			// The controller dismissed the dialog; the harness_interrupt
+			// notice was already recorded by the dismissal.
+			json.NewEncoder(w).Encode(map[string]string{
+				"decision": "deny",
+				"reason":   string(managed.CauseMessageDismissedPrompt),
+				"source":   "harness",
+			})
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]string{"decision": decision, "source": "user"})
 	case <-time.After(permissionTimeout):
-		s.permissions.Delete(sessionID)
+		if !s.permissions.DeleteIf(sessionID, pending) {
+			// Dismissed or superseded at the deadline: nothing to time out.
+			return
+		}
 		_ = s.store.UpdateActivityState(sessionID, "working")
 		// The controller, not the user, denied this tool call: show it in
 		// the web UI as a harness notice. No ESC is sent and no pending
@@ -114,7 +148,7 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 			"source":   "harness",
 		})
 	case <-r.Context().Done():
-		s.permissions.Delete(sessionID)
+		s.permissions.DeleteIf(sessionID, pending)
 		return
 	}
 }
