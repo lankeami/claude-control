@@ -44,7 +44,8 @@ func (pm *PermissionManager) Delete(sessionID string) {
 	delete(pm.pending, sessionID)
 }
 
-const permissionTimeout = 5 * time.Minute
+// permissionTimeout is a var so tests can shorten the long-poll.
+var permissionTimeout = 5 * time.Minute
 
 func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")

@@ -236,6 +236,88 @@ func TestRunPermissionRequestUnknownDecisionWritesNothing(t *testing.T) {
 	}
 }
 
+// --- Harness vs user deny labeling (issue #410) ---
+
+// runPermDeny runs RunPermissionRequest against a stub server returning resp
+// and returns the decoded deny decision.
+func runPermDeny(t *testing.T, resp string) hookDecisionOutput {
+	t.Helper()
+	_, port, _, _, _ := permReqServer(t, resp)
+	var stdout strings.Builder
+	if err := RunPermissionRequest("m1", port, writeKey(t), strings.NewReader(permReqStdin), &stdout); err != nil {
+		t.Fatal(err)
+	}
+	var out hookDecisionOutput
+	if err := json.Unmarshal([]byte(stdout.String()), &out); err != nil {
+		t.Fatalf("stdout not valid JSON: %v: %s", err, stdout.String())
+	}
+	if out.HookSpecificOutput.Decision.Behavior != "deny" {
+		t.Fatalf("behavior = %s, want deny", out.HookSpecificOutput.Decision.Behavior)
+	}
+	return out
+}
+
+// assertHarnessLabel checks a deny message attributes the rejection to the
+// claude-controller harness (with its cause), not to the user.
+func assertHarnessLabel(t *testing.T, msg, cause string) {
+	t.Helper()
+	lower := strings.ToLower(msg)
+	if !strings.Contains(lower, "claude-controller harness") {
+		t.Errorf("message should name the claude-controller harness: %q", msg)
+	}
+	if !strings.Contains(msg, cause) {
+		t.Errorf("message should name cause %q: %q", cause, msg)
+	}
+	if !strings.Contains(lower, "not the user") {
+		t.Errorf("message should say it was not the user: %q", msg)
+	}
+	if !strings.Contains(lower, "check with the user") {
+		t.Errorf("message should tell the model to check with the user: %q", msg)
+	}
+	if strings.Contains(lower, "denied by user") {
+		t.Errorf("harness deny must not be labeled as a user decision: %q", msg)
+	}
+}
+
+func TestPermissionHarnessTimeoutDenyLabel(t *testing.T) {
+	out := runPermDeny(t, `{"decision":"deny","reason":"permission_timeout","source":"harness"}`)
+	assertHarnessLabel(t, out.HookSpecificOutput.Decision.Message, "permission_timeout")
+}
+
+func TestPermissionHarnessRelayErrorDenyLabel(t *testing.T) {
+	out := runPermDeny(t, `{"decision":"deny","reason":"permission_relay_error","source":"harness"}`)
+	assertHarnessLabel(t, out.HookSpecificOutput.Decision.Message, "permission_relay_error")
+}
+
+// A server that predates the source field reports timeouts as reason
+// "timeout"; that is still a harness timeout, never a user decision.
+func TestPermissionHarnessLegacyTimeoutReasonLabel(t *testing.T) {
+	out := runPermDeny(t, `{"decision":"deny","reason":"timeout"}`)
+	assertHarnessLabel(t, out.HookSpecificOutput.Decision.Message, "permission_timeout")
+}
+
+func TestPermissionDenyUserLabel(t *testing.T) {
+	out := runPermDeny(t, `{"decision":"deny","source":"user"}`)
+	msg := out.HookSpecificOutput.Decision.Message
+	if !strings.Contains(msg, "Denied by user") {
+		t.Errorf("explicit web Deny should stay labeled as a user decision: %q", msg)
+	}
+	if strings.Contains(strings.ToLower(msg), "harness") {
+		t.Errorf("user deny must not be labeled as harness: %q", msg)
+	}
+}
+
+func TestPermissionDenyUserLabelNoSource(t *testing.T) {
+	out := runPermDeny(t, `{"decision":"deny"}`)
+	msg := out.HookSpecificOutput.Decision.Message
+	if !strings.Contains(msg, "Denied by user") {
+		t.Errorf("deny without harness source should be a user decision: %q", msg)
+	}
+	if strings.Contains(strings.ToLower(msg), "harness") {
+		t.Errorf("user deny must not be labeled as harness: %q", msg)
+	}
+}
+
 // --- RunPreToolUse tests ---
 
 func TestRunPreToolUseBlocksNonSkillWhenFlagExists(t *testing.T) {
