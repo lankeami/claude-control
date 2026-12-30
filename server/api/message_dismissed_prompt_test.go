@@ -603,3 +603,33 @@ func TestPermissionRespondDismissRace(t *testing.T) {
 		}
 	}
 }
+
+// TestPermissionDecisionMatchingDismissMarkerStaysUser: a dismissal must be
+// explicit in the value sent on ResponseCh, not an in-band string marker. A
+// user decision whose text equals the old "\x00"+cause marker must still be
+// answered as a user decision, never as a harness dismissal (#420 review).
+func TestPermissionDecisionMatchingDismissMarkerStaysUser(t *testing.T) {
+	orig := permissionTimeout
+	permissionTimeout = 3 * time.Second
+	t.Cleanup(func() { permissionTimeout = orig })
+	e := newInteractiveSendEnv(t, "waiting", true)
+	_, done := e.startPermissionLongPoll(t)
+
+	marker := "\x00" + string(dismissedPromptCause)
+	if !e.s.permissions.Respond(e.id, marker) {
+		t.Fatal("Respond returned false for the pending request")
+	}
+
+	select {
+	case rec := <-done:
+		var body map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("hook response %q: %v", rec.Body.String(), err)
+		}
+		if body["source"] != "user" || body["decision"] != marker {
+			t.Errorf("hook response = %v, want the user decision passed through, not a harness dismissal", body)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("long-poll did not end after Respond")
+	}
+}
