@@ -1096,8 +1096,10 @@ func (m *Manager) ConsumeHarnessInterrupt(sessionID string) (HarnessCause, bool)
 	return cause, ok
 }
 
-// recordHarnessShutdown leaves a note that the controller typed /exit into
-// the session's CLI for reason, so the next prompt of the resumed
+// recordHarnessShutdown sets or deletes the session's harness shutdown note
+// for reason: it records a note for reasons that keep the conversation and
+// deletes any pending note otherwise. The note says the controller typed
+// /exit into the session's CLI, so the next prompt of the resumed
 // conversation can tell the model the /exit was not the user's (issue #413).
 // Reasons that end the conversation (clear, delete, resume) leave no note:
 // the next prompt belongs to a conversation that never saw this /exit.
@@ -1298,9 +1300,11 @@ func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration,
 // it after timeout. The caller holds the per-session lock. On return the
 // process has exited and its iprocs entry has been removed (the Wait
 // goroutine deletes it before closing Done). The clearing ESC is not recorded
-// as a harness interrupt: the reaper only shuts down idle processes, and the
-// Teardown callers (kill, clear, resume, delete) end the conversation or are
-// the user's own action, so there is no in-flight tool call to relabel.
+// as a harness interrupt: the reaper only shuts down idle processes, clear,
+// resume and delete end the conversation, and kill (which keeps the
+// conversation) is the user's own action, so there is no in-flight tool call
+// to relabel. The /exit itself is labeled by a harness shutdown note for the
+// reasons that keep the conversation (kill, idle reap, direct shutdown).
 func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveProc, timeout time.Duration, reason string) error {
 	if proc == nil {
 		return nil
