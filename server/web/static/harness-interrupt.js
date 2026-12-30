@@ -36,18 +36,28 @@ export function harnessInterruptFromEvent(evt, timestamp) {
   };
 }
 
-// Persisted rows read "Interrupted by the claude-controller harness (<cause>): <description>"
-// (recordHarnessInterruptEvent in managed_interactive.go).
+// Persisted rows hold JSON {"cause","message"} (recordHarnessInterruptEvent in
+// managed_interactive.go). Rows written before that read
+// "Interrupted by the claude-controller harness (<cause>): <description>".
 export function harnessInterruptFromHistory(m) {
   if (!m || m.role !== 'harness_interrupt') return null;
   const content = typeof m.content === 'string' ? m.content : '';
-  const match = content.match(/harness \(([a-z_]+)\)/);
-  const cause = match ? match[1] : '';
+  let cause = '';
+  let detail = content;
+  let parsed = null;
+  try { parsed = JSON.parse(content); } catch (_) { parsed = null; }
+  if (parsed && typeof parsed === 'object' && typeof parsed.cause === 'string') {
+    cause = parsed.cause;
+    detail = typeof parsed.message === 'string' ? parsed.message : '';
+  } else {
+    const match = content.match(/harness \(([a-z_]+)\)/);
+    cause = match ? match[1] : '';
+  }
   return {
     role: 'harness_interrupt',
     cause,
     content: harnessInterruptNoticeText(cause),
-    detail: content,
+    detail,
     msg_type: 'text',
     timestamp: m.created_at,
   };

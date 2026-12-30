@@ -1239,13 +1239,19 @@ func (s *Server) interruptInteractiveWithCause(sessionID string, cause managed.H
 }
 
 // recordHarnessInterruptEvent persists and broadcasts a harness interrupt.
+// The row's content is structured JSON {"cause","message"} (the SSE event
+// minus its type), so clients read the cause without parsing prose.
 func (s *Server) recordHarnessInterruptEvent(sessionID string, cause managed.HarnessCause) {
-	content := fmt.Sprintf("Interrupted by the claude-controller harness (%s): %s", cause, cause.Description())
-	_, _ = s.store.CreateMessage(sessionID, "harness_interrupt", content, 0)
+	message := fmt.Sprintf("Interrupted by the claude-controller harness (%s): %s", cause, cause.Description())
+	content, _ := json.Marshal(map[string]string{
+		"cause":   string(cause),
+		"message": message,
+	})
+	_, _ = s.store.CreateMessage(sessionID, "harness_interrupt", string(content), 0)
 	eventJSON, _ := json.Marshal(map[string]string{
 		"type":    "harness_interrupt",
 		"cause":   string(cause),
-		"message": content,
+		"message": message,
 	})
 	s.manager.GetBroadcaster(sessionID).Send(string(eventJSON))
 }
