@@ -1564,3 +1564,25 @@ func TestWorkflowTimeoutCauseIsHarnessNotUser(t *testing.T) {
 		t.Errorf("description = %q, want it to say the step timed out", CauseWorkflowTimeout.Description())
 	}
 }
+
+// A pending cause has no expiry and is consumed by the next prompt, however
+// much later it comes, and the ESC may have landed with no tool call pending.
+// So the notice must not assert a rejection exists, and must not tell the
+// model to resume the old task unless the user's new message asks for it
+// (#410 review round 3).
+func TestHarnessInterruptContextDoesNotResumeOldTask(t *testing.T) {
+	for _, c := range []HarnessCause{CauseTurnLimit, CauseWorkflowTimeout, CauseStopButton, CauseWorkflowCancel} {
+		ctx := strings.ToLower(HarnessInterruptContext(c))
+		for _, bad := range []string{"continue with the task", "the most recent tool rejection"} {
+			if strings.Contains(ctx, bad) {
+				t.Errorf("%s context must not contain %q: %s", c, bad, ctx)
+			}
+		}
+	}
+	for _, c := range []HarnessCause{CauseTurnLimit, CauseWorkflowTimeout} {
+		ctx := strings.ToLower(HarnessInterruptContext(c))
+		if !strings.Contains(ctx, "only if the user's new message asks") {
+			t.Errorf("%s context must make resuming conditional on the user's new message: %s", c, ctx)
+		}
+	}
+}
