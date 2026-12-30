@@ -346,3 +346,31 @@ func waitPermissionPending(t *testing.T, baseURL, sessionID string) {
 	}
 	t.Fatal("permission request never became pending")
 }
+
+// DeleteIf is compare-and-delete: it only clears the request it was given.
+func TestPermissionManagerDeleteIf(t *testing.T) {
+	pm := NewPermissionManager()
+	p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1)}
+
+	if pm.DeleteIf("s1", p) {
+		t.Error("DeleteIf with nothing pending returned true")
+	}
+	pm.Set("s1", p)
+	if pm.DeleteIf("s1", nil) {
+		t.Error("DeleteIf(nil) returned true")
+	}
+	newer := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan string, 1)}
+	pm.Set("s1", newer)
+	if pm.DeleteIf("s1", p) {
+		t.Error("DeleteIf with a superseded request returned true")
+	}
+	if pm.Get("s1") != newer {
+		t.Fatal("DeleteIf with a superseded request removed the newer one")
+	}
+	if !pm.DeleteIf("s1", newer) {
+		t.Error("DeleteIf with the matching request returned false")
+	}
+	if pm.Get("s1") != nil {
+		t.Error("matching request still pending after DeleteIf")
+	}
+}

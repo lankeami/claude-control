@@ -77,23 +77,25 @@ func (e *questionTestEnv) messageIndexes(t *testing.T) (harnessIdx, userIdx int)
 // an in-flight question delivery stops instead of typing into the new prompt.
 func TestWebMessageDuringPendingToolCallRecordsHarnessCause(t *testing.T) {
 	cases := []struct {
-		name    string
-		state   string
-		seed    func(e *questionTestEnv)
-		cleared func(e *questionTestEnv) bool
+		name         string
+		state        string
+		seed         func(e *questionTestEnv)
+		cleared      func(e *questionTestEnv) bool
+		wantQCleared bool // a question_cleared SSE event settles the card
 	}{
 		{"question pending", "waiting", func(e *questionTestEnv) {
 			e.s.pendingQuestions.Set(e.id, &PendingQuestion{ToolUseID: "toolu_q", Questions: []PendingQuestionItem{storedQuestion(2, false)}, CreatedAt: time.Now()})
-		}, func(e *questionTestEnv) bool { return e.s.pendingQuestions.Get(e.id) == nil }},
+		}, func(e *questionTestEnv) bool { return e.s.pendingQuestions.Get(e.id) == nil }, true},
 		{"permission pending", "input_needed", func(e *questionTestEnv) {
 			e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1), CreatedAt: time.Now()})
-		}, func(e *questionTestEnv) bool { return e.s.permissions.Get(e.id) == nil }},
+		}, func(e *questionTestEnv) bool { return e.s.permissions.Get(e.id) == nil }, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newInteractiveSendEnv(t, tc.state, true)
 			tc.seed(e)
 			events := e.mock.GetBroadcaster(e.id).Subscribe()
+			order := e.recordEscPromptOrder()
 
 			rec := e.send(t, "your question was interrupted")
 
@@ -116,8 +118,15 @@ func TestWebMessageDuringPendingToolCallRecordsHarnessCause(t *testing.T) {
 			if harnessIdx > userIdx {
 				t.Errorf("harness_interrupt row (%d) should precede the user message (%d)", harnessIdx, userIdx)
 			}
-			if !sawHarnessEvent(events, dismissedPromptCause) {
+			evs := drainEvents(events)
+			if !sawHarnessEvent(evs, dismissedPromptCause) {
 				t.Errorf("no harness_interrupt SSE event with cause %q", dismissedPromptCause)
+			}
+			if got := sawEventType(evs, "question_cleared"); got != tc.wantQCleared {
+				t.Errorf("question_cleared event seen = %v, want %v", got, tc.wantQCleared)
+			}
+			if got := order.wait(t, 2); len(got) != 2 || got[0] != "esc" || got[1] != "prompt" {
+				t.Errorf("call order = %v, want [esc prompt]: the labeling ESC must precede the prompt", got)
 			}
 			if !tc.cleared(e) {
 				t.Error("pending dialog state still set after the controller dismissed it")
@@ -126,18 +135,79 @@ func TestWebMessageDuringPendingToolCallRecordsHarnessCause(t *testing.T) {
 	}
 }
 
-func sawHarnessEvent(events chan string, cause managed.HarnessCause) bool {
+func drainEvents(events chan string) []string {
+	var out []string
 	for {
 		select {
 		case raw := <-events:
-			var ev struct{ Type, Cause string }
-			if json.Unmarshal([]byte(raw), &ev) == nil && ev.Type == "harness_interrupt" && ev.Cause == string(cause) {
-				return true
-			}
+			out = append(out, raw)
 		default:
-			return false
+			return out
 		}
 	}
+}
+
+func sawHarnessEvent(events []string, cause managed.HarnessCause) bool {
+	for _, raw := range events {
+		var ev struct{ Type, Cause string }
+		if json.Unmarshal([]byte(raw), &ev) == nil && ev.Type == "harness_interrupt" && ev.Cause == string(cause) {
+			return true
+		}
+	}
+	return false
+}
+
+func sawEventType(events []string, typ string) bool {
+	for _, raw := range events {
+		var ev struct{ Type string }
+		if json.Unmarshal([]byte(raw), &ev) == nil && ev.Type == typ {
+			return true
+		}
+	}
+	return false
+}
+
+// callOrder records the labeling ESC and SendPrompt calls in order.
+type callOrder struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (e *questionTestEnv) recordEscPromptOrder() *callOrder {
+	o := &callOrder{}
+	add := func(c string) { o.mu.Lock(); o.calls = append(o.calls, c); o.mu.Unlock() }
+	e.mock.OnInterruptInteractiveWithCause = func(string, managed.HarnessCause) error { add("esc"); return nil }
+	e.mock.OnSendPrompt = func(string, string) error { add("prompt"); return nil }
+	return o
+}
+
+// wait returns the recorded calls once n have arrived (or after 2s).
+func (o *callOrder) wait(t *testing.T, n int) []string {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		o.mu.Lock()
+		got := append([]string{}, o.calls...)
+		o.mu.Unlock()
+		if len(got) >= n || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// waitForPrompt reports whether SendPrompt received msg within 2s.
+func (e *questionTestEnv) waitForPrompt(msg string) bool {
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, p := range e.mock.SentPromptsCopy() {
+			if p == msg {
+				return true
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return false
 }
 
 // TestWebMessageWhenDismissInterruptFailsStillSends: if the labeling ESC
@@ -165,6 +235,9 @@ func TestWebMessageWhenDismissInterruptFailsStillSends(t *testing.T) {
 	if userIdx == -1 {
 		t.Error("user message row not persisted")
 	}
+	if !e.waitForPrompt("hello") {
+		t.Errorf("prompt never reached SendPrompt (sent=%q)", e.mock.SentPromptsCopy())
+	}
 }
 
 // TestWebMessageWithNoRunningProcessRecordsNoHarnessCause: with no live
@@ -173,12 +246,31 @@ func TestWebMessageWhenDismissInterruptFailsStillSends(t *testing.T) {
 func TestWebMessageWithNoRunningProcessRecordsNoHarnessCause(t *testing.T) {
 	e := newInteractiveSendEnv(t, "idle", false)
 	e.s.pendingQuestions.Set(e.id, &PendingQuestion{ToolUseID: "toolu_q", Questions: []PendingQuestionItem{storedQuestion(2, false)}, CreatedAt: time.Now()})
-	e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1), CreatedAt: time.Now()})
+	perm := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1), CreatedAt: time.Now()}
+	e.s.permissions.Set(e.id, perm)
 
-	e.send(t, "hello")
+	rec := e.send(t, "hello")
 
 	if c := e.mock.InterruptCausesCopy(); len(c) != 0 {
 		t.Fatalf("harness causes = %v, want none", c)
+	}
+	if !strings.Contains(rec.Body.String(), "started") {
+		t.Errorf("response = %q, want started", rec.Body.String())
+	}
+	if _, userIdx := e.messageIndexes(t); userIdx == -1 {
+		t.Error("user message row not persisted")
+	}
+	// Nothing was dismissed, so the pending entries are left untouched.
+	if q := e.s.pendingQuestions.Get(e.id); q == nil || q.ToolUseID != "toolu_q" {
+		t.Errorf("pending question = %v, want toolu_q left in place", q)
+	}
+	if e.s.permissions.Get(e.id) != perm {
+		t.Error("pending permission changed although nothing was dismissed")
+	}
+	select {
+	case d := <-perm.ResponseCh:
+		t.Errorf("permission answered with %q although nothing was dismissed", d)
+	default:
 	}
 }
 
