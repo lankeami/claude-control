@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -477,6 +478,22 @@ func TestPermissionRespondRejectsUnknownDecision(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("decision %q: status = %d, want 400", d, resp.StatusCode)
+		}
+	}
+}
+
+// TestPermissionManagerHasNoSilentRemover: every exported way to remove a
+// pending permission (Respond, Dismiss) sends exactly one value on its
+// ResponseCh, which the interactive long-poll's timeout branch relies on.
+// A remover that sends nothing would leave that long-poll hanging until
+// permissionTimeout and then replying with an empty body (#420 review).
+// DeleteIf is the long-poll's own compare-and-delete and is allowed.
+func TestPermissionManagerHasNoSilentRemover(t *testing.T) {
+	typ := reflect.TypeOf(&PermissionManager{})
+	allowed := map[string]bool{"Set": true, "Get": true, "DeleteIf": true, "Dismiss": true, "Respond": true}
+	for i := 0; i < typ.NumMethod(); i++ {
+		if name := typ.Method(i).Name; !allowed[name] {
+			t.Errorf("PermissionManager.%s is not a known remover-sends method; removers must send on ResponseCh", name)
 		}
 	}
 }
