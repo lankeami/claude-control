@@ -12,19 +12,25 @@ import {
 
 const dir = dirname(fileURLToPath(import.meta.url));
 
-test('labels every known harness cause and falls back to the raw cause', () => {
+test('labels every known harness cause and maps anything else to unknown cause', () => {
   assert.equal(harnessCauseLabel('turn_limit'), 'turn limit reached');
   assert.equal(harnessCauseLabel('stop_button'), 'stop button');
   assert.equal(harnessCauseLabel('permission_timeout'), 'permission request timed out');
   assert.equal(harnessCauseLabel('workflow_cancel'), 'workflow cancelled');
   assert.equal(harnessCauseLabel('workflow_timeout'), 'workflow step timed out');
-  assert.equal(harnessCauseLabel('something_new'), 'something_new');
+  assert.equal(harnessCauseLabel('something_new'), 'unknown cause');
+  assert.equal(harnessCauseLabel('<img src=x onerror=alert(1)>'), 'unknown cause');
+  assert.equal(harnessCauseLabel('__proto__'), 'unknown cause');
   assert.equal(harnessCauseLabel(''), 'unknown cause');
   assert.equal(harnessCauseLabel(undefined), 'unknown cause');
 });
 
 test('notice text names the controller and the cause', () => {
   assert.equal(harnessInterruptNoticeText('turn_limit'), 'Interrupted by controller: turn limit reached');
+});
+
+test('a permission timeout reads as a denial, not an interrupt (no ESC was sent)', () => {
+  assert.equal(harnessInterruptNoticeText('permission_timeout'), 'Denied by controller: permission request timed out');
 });
 
 test('builds a distinct harness_interrupt chat message from the SSE event', () => {
@@ -55,7 +61,7 @@ test('rebuilds the notice from a persisted harness_interrupt row', () => {
   });
   assert.equal(msg.role, 'harness_interrupt');
   assert.equal(msg.cause, 'permission_timeout');
-  assert.equal(msg.content, 'Interrupted by controller: permission request timed out');
+  assert.equal(msg.content, 'Denied by controller: permission request timed out');
   assert.equal(msg.timestamp, '2026-12-29T01:00:00Z');
   assert.equal(harnessInterruptFromHistory({ role: 'user', content: 'hi' }), null);
   assert.equal(harnessInterruptFromHistory({ role: 'harness_interrupt', content: 'garbled' }).content,

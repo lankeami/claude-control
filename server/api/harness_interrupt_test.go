@@ -250,6 +250,8 @@ func TestWorkflowAgentInterruptRecordsHarnessEvent(t *testing.T) {
 		latest: map[string]string{"run2": snap},
 	})
 	mock.SetInteractiveRunning(sess.ID, true)
+	// A turn is running, so the cancel is a real interrupt to label.
+	s.store.UpdateActivityState(sess.ID, "working")
 
 	b := mock.GetBroadcaster(sess.ID)
 	ch := b.Subscribe()
@@ -287,6 +289,51 @@ wait:
 	}
 	if n != 1 {
 		t.Errorf("persisted workflow_cancel harness_interrupt rows = %d, want 1", n)
+	}
+}
+
+// TestWorkflowAgentInterruptIdleRecordsNoCause: the agent-interrupt endpoint
+// follows the same no-active-turn gate as the stop button and the workflow
+// engine. With the session idle the ESC is still sent, but no harness row,
+// SSE event or pending cause is recorded, so a sticky workflow_cancel "do not
+// retry" note is never attached to the next, unrelated prompt (#410 review
+// round 4).
+func TestWorkflowAgentInterruptIdleRecordsNoCause(t *testing.T) {
+	old := managed.InterruptStatusTimeout
+	managed.InterruptStatusTimeout = 50 * time.Millisecond
+	defer func() { managed.InterruptStatusTimeout = old }()
+
+	ts, s, mock, _ := setupInterruptTest(t)
+	sess, err := s.store.CreateManagedSession("/tmp/harness-wf-idle", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := `{"type":"workflow_run","run_id":"run3","status":"running","agents":[{"id":"a-idle","status":"running"}]}`
+	s.workflowRuns.Store(sess.ID, &sessionWorkflowRuns{
+		order:  []string{"run3"},
+		latest: map[string]string{"run3": snap},
+	})
+	mock.SetInteractiveRunning(sess.ID, true)
+	s.store.UpdateActivityState(sess.ID, "idle")
+
+	resp := postInterrupt(t, ts, "run3", "a-idle", `{"reason":"User triggered"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	if n := mock.InterruptInteractiveCount(); n != 1 {
+		t.Errorf("InterruptInteractive calls = %d, want 1 (ESC still sent)", n)
+	}
+	if causes := mock.InterruptCausesCopy(); len(causes) != 0 {
+		t.Errorf("causes recorded = %v, want none while idle", causes)
+	}
+	if c, ok := mock.ConsumeHarnessInterrupt(sess.ID); ok {
+		t.Errorf("pending harness cause = %s, want none while idle", c)
+	}
+	msgs, _ := s.store.ListMessages(sess.ID)
+	for _, m := range msgs {
+		if m.Role == "harness_interrupt" {
+			t.Errorf("idle agent interrupt persisted harness row %q", m.Content)
+		}
 	}
 }
 

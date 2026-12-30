@@ -1582,8 +1582,45 @@ func TestHarnessInterruptContextDoesNotResumeOldTask(t *testing.T) {
 	}
 	for _, c := range []HarnessCause{CauseTurnLimit, CauseWorkflowTimeout} {
 		ctx := strings.ToLower(HarnessInterruptContext(c))
-		if !strings.Contains(ctx, "only if the user's new message asks") {
-			t.Errorf("%s context must make resuming conditional on the user's new message: %s", c, ctx)
+		if !strings.Contains(ctx, "only if the next message asks") {
+			t.Errorf("%s context must make resuming conditional on the next message: %s", c, ctx)
+		}
+	}
+}
+
+// After a turn-limit interrupt the next prompt is often the controller's own
+// auto-continue (or /compact), not something the user typed. The automatic
+// notice must not call that prompt the user's message (#410 review round 4).
+func TestHarnessInterruptContextNextPromptMayBeAutomatic(t *testing.T) {
+	for _, c := range []HarnessCause{CauseTurnLimit, CauseWorkflowTimeout} {
+		ctx := strings.ToLower(HarnessInterruptContext(c))
+		if strings.Contains(ctx, "user's new message") {
+			t.Errorf("%s context calls the next prompt the user's message: %s", c, ctx)
+		}
+		if !strings.Contains(ctx, "automatic controller prompt") {
+			t.Errorf("%s context must say the next prompt may be an automatic controller prompt: %s", c, ctx)
+		}
+	}
+}
+
+// ReplacesPending is the single sticky-stop rule shared by Manager and the
+// API test mock: a pending user-initiated stop is never replaced by an
+// automatic cause (#410 review round 4).
+func TestHarnessCauseReplacesPending(t *testing.T) {
+	cases := []struct {
+		prev, next HarnessCause
+		want       bool
+	}{
+		{CauseStopButton, CauseTurnLimit, false},
+		{CauseStopButton, CauseWorkflowTimeout, false},
+		{CauseWorkflowCancel, CauseTurnLimit, false},
+		{CauseStopButton, CauseWorkflowCancel, true},
+		{CauseTurnLimit, CauseStopButton, true},
+		{CauseTurnLimit, CauseWorkflowTimeout, true},
+	}
+	for _, tc := range cases {
+		if got := tc.next.ReplacesPending(tc.prev); got != tc.want {
+			t.Errorf("%s.ReplacesPending(%s) = %v, want %v", tc.next, tc.prev, got, tc.want)
 		}
 	}
 }

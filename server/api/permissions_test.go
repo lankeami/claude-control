@@ -244,6 +244,11 @@ func TestPermissionTimeoutHarnessDeny(t *testing.T) {
 		if err := json.Unmarshal([]byte(m.Content), &content); err != nil || content["cause"] != "permission_timeout" {
 			t.Errorf("harness_interrupt row = %q, want cause permission_timeout", m.Content)
 		}
+		// No ESC was sent; one tool call was denied, so the row must not
+		// call it an interrupt (#410 review round 4).
+		if !strings.HasPrefix(content["message"], "Denied by the claude-controller harness (permission_timeout)") {
+			t.Errorf("harness_interrupt message = %q, want it to say the call was denied, not interrupted", content["message"])
+		}
 	}
 	if rows != 1 {
 		t.Errorf("harness_interrupt rows = %d, want 1", rows)
