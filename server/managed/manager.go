@@ -92,6 +92,11 @@ type Manager struct {
 	// surfaced to the model. Guarded by mu. Kept on the Manager rather than
 	// the InteractiveProc so the cause survives the process exiting.
 	harnessInterrupts map[string]HarnessCause
+
+	// harnessShutdowns holds, per session, the reason of the most recent
+	// controller shutdown that typed /exit into the CLI and has not yet been
+	// surfaced to the model (issue #413). Guarded by mu.
+	harnessShutdowns map[string]string
 }
 
 func NewManager(cfg Config) *Manager {
@@ -100,6 +105,7 @@ func NewManager(cfg Config) *Manager {
 		procs:             make(map[string]*Process),
 		iprocs:            make(map[string]*InteractiveProc),
 		harnessInterrupts: make(map[string]HarnessCause),
+		harnessShutdowns:  make(map[string]string),
 		cprocs:            make(map[string]*CodexProc),
 		broadcasters:      make(map[string]*Broadcaster),
 		mutexes:           make(map[string]*sync.Mutex),

@@ -1096,6 +1096,42 @@ func (m *Manager) ConsumeHarnessInterrupt(sessionID string) (HarnessCause, bool)
 	return cause, ok
 }
 
+// recordHarnessShutdown leaves a note that the controller typed /exit into
+// the session's CLI for reason, so the next prompt of the resumed
+// conversation can tell the model the /exit was not the user's (issue #413).
+// Delete and clear end the conversation, so they leave no note.
+func (m *Manager) recordHarnessShutdown(sessionID, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if reason == ShutdownReasonDelete || reason == ShutdownReasonClear {
+		delete(m.harnessShutdowns, sessionID)
+		return
+	}
+	m.harnessShutdowns[sessionID] = reason
+}
+
+// ConsumeHarnessShutdown returns and clears the reason of the session's
+// pending controller shutdown note.
+func (m *Manager) ConsumeHarnessShutdown(sessionID string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	reason, ok := m.harnessShutdowns[sessionID]
+	if ok {
+		delete(m.harnessShutdowns, sessionID)
+	}
+	return reason, ok
+}
+
+// HarnessShutdownContext is the text injected into the model's context on
+// the first prompt after the controller ended the previous CLI process by
+// typing /exit, which the CLI records as a command the user ran (issue #413).
+func HarnessShutdownContext(reason string) string {
+	return fmt.Sprintf("Note from the claude-controller harness: the most recent /exit command in this "+
+		"conversation (and its goodbye reply) was typed by the claude-controller harness to end the previous "+
+		"Claude Code process (reason: %s). It came from the harness, not the user: the user did not exit or end the conversation; "+
+		"continue normally.", reason) + harnessNoticeAuthenticity
+}
+
 // SignalStop records a Stop-hook event for the session (non-blocking).
 func (m *Manager) SignalStop(sessionID string) {
 	proc := m.getInteractive(sessionID)
@@ -1250,6 +1286,7 @@ func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveP
 	proc.PTY.Write([]byte("\x1b")) // clear any in-progress turn or input
 	time.Sleep(50 * time.Millisecond)
 	proc.PTY.Write([]byte("/exit\r"))
+	m.recordHarnessShutdown(sessionID, reason)
 
 	select {
 	case <-proc.Done:

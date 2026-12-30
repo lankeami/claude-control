@@ -63,12 +63,21 @@ func (s *Server) handleHookEvent(w http.ResponseWriter, r *http.Request) {
 	case "user_prompt_submit":
 		// Label a pending controller-originated interrupt for the model so
 		// the CLI's "user does not want to proceed" text is not read as a
-		// user decision. Delivered once, then cleared.
+		// user decision, and a controller-typed /exit (idle reap, kill, ...)
+		// so it is not read as the user exiting (#413). Each is delivered
+		// once, then cleared.
+		var notes []string
 		if cause, ok := s.manager.ConsumeHarnessInterrupt(sessionID); ok {
+			notes = append(notes, managed.HarnessInterruptContext(cause))
+		}
+		if reason, ok := s.manager.ConsumeHarnessShutdown(sessionID); ok {
+			notes = append(notes, managed.HarnessShutdownContext(reason))
+		}
+		if len(notes) > 0 {
 			out, _ := json.Marshal(map[string]any{
 				"hookSpecificOutput": map[string]any{
 					"hookEventName":     "UserPromptSubmit",
-					"additionalContext": managed.HarnessInterruptContext(cause),
+					"additionalContext": strings.Join(notes, "\n\n"),
 				},
 			})
 			w.Header().Set("Content-Type", "application/json")

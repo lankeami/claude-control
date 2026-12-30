@@ -29,6 +29,7 @@ type SessionManager interface {
 	InterruptInteractive(sessionID string) error
 	InterruptInteractiveWithCause(sessionID string, cause managed.HarnessCause) error
 	ConsumeHarnessInterrupt(sessionID string) (managed.HarnessCause, bool)
+	ConsumeHarnessShutdown(sessionID string) (string, bool)
 	SetTranscript(sessionID, path string)
 	SignalStop(sessionID string)
 	TouchInteractive(sessionID string)
