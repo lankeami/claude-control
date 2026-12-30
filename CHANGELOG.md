@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-30
+
+- [97114a5](https://github.com/lankeami/claude-control/commit/97114a5979f3f789c792a80e8ec891fda16b93a5) Add reap-then-resume regression test for interactive sessions (#390)
+  TestReapedSessionResumesOnNextMessage drives a real managed.Manager with a fake interactive CLI under a PTY: run a turn, force ReapIdle, send another message, and assert the CLI respawns with --resume <claude_session_id> and streams the reply over the broadcaster.
+
 ## 2026-12-29
 
 - [908c39d](https://github.com/lankeami/claude-control/commit/908c39d851de00abc52d38b373fa4b10fc7ba3a2) Lock or settle the question card on every non-retryable 409
