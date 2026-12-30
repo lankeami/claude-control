@@ -887,8 +887,10 @@ func (m *Manager) SendPrompt(sessionID, text string) error {
 	// ESC: closes any leftover TUI overlay. waitReady/awaitDialogsCleared
 	// only cover startup dialogs, so an AskUserQuestion or permission dialog
 	// may still be pending here; this ESC (and the stale-input clear above)
-	// then dismisses it as a tool rejection. The API layer labels that case
-	// with CauseMessageDismissedQuestion before calling SendPrompt (#414).
+	// then dismisses it as a tool rejection. Only the web-message path
+	// (handleSendMessageInteractive -> labelDismissedToolCall) labels that
+	// case, with CauseMessageDismissedPrompt (#414); other callers send their
+	// prompts only between turns, when no dialog is pending.
 	if _, err := proc.PTY.Write([]byte("\x1b")); err != nil {
 		return err
 	}
@@ -965,17 +967,17 @@ const (
 	CausePermissionTimeout HarnessCause = "permission_timeout"
 	CauseWorkflowCancel    HarnessCause = "workflow_cancel"
 	CauseWorkflowTimeout   HarnessCause = "workflow_timeout"
-	// CauseMessageDismissedQuestion: a message was sent from the controller
+	// CauseMessageDismissedPrompt: a message was sent from the controller
 	// app while an AskUserQuestion or permission dialog was pending; the ESC
 	// that precedes the prompt dismisses the dialog (#414).
-	CauseMessageDismissedQuestion HarnessCause = "message_dismissed_question"
+	CauseMessageDismissedPrompt HarnessCause = "message_dismissed_prompt"
 )
 
 // Valid reports whether c is one of the known harness causes.
 func (c HarnessCause) Valid() bool {
 	switch c {
 	case CauseTurnLimit, CauseStopButton, CausePermissionTimeout, CauseWorkflowCancel, CauseWorkflowTimeout,
-		CauseMessageDismissedQuestion:
+		CauseMessageDismissedPrompt:
 		return true
 	}
 	return false
@@ -1009,8 +1011,8 @@ func (c HarnessCause) Description() string {
 		return "the workflow run or agent was cancelled from the controller app"
 	case CauseWorkflowTimeout:
 		return "a workflow step timed out"
-	case CauseMessageDismissedQuestion:
-		return "a new message was sent from the controller app while a question or permission prompt was still pending, which dismissed it; re-ask the question if its answer is still needed"
+	case CauseMessageDismissedPrompt:
+		return "a new message was sent from the controller app while a question or permission prompt was still pending, which dismissed it"
 	}
 	return "an unspecified controller action"
 }

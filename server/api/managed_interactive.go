@@ -1245,14 +1245,31 @@ func (s *Server) interruptInteractiveWithCause(sessionID string, cause managed.H
 // the dialog is dismissed here as a labeled harness interrupt instead: the
 // cause is persisted, broadcast, and delivered to the model with the new
 // prompt's UserPromptSubmit hook. The prompt's own ESC is then a no-op.
+//
+// Once the ESC lands, the dismissed question/permission entry is cleared, so
+// an in-flight question delivery stops at its next re-check (and settles the
+// card with X-Question-Resolved) instead of typing into the new prompt.
 func (s *Server) labelDismissedToolCall(sessionID string) {
-	pending := (s.pendingQuestions != nil && s.pendingQuestions.Get(sessionID) != nil) ||
-		(s.permissions != nil && s.permissions.Get(sessionID) != nil)
-	if !pending || !s.manager.IsInteractiveRunning(sessionID) {
+	var question *PendingQuestion
+	var permission *PendingPermission
+	if s.pendingQuestions != nil {
+		question = s.pendingQuestions.Get(sessionID)
+	}
+	if s.permissions != nil {
+		permission = s.permissions.Get(sessionID)
+	}
+	if (question == nil && permission == nil) || !s.manager.IsInteractiveRunning(sessionID) {
 		return
 	}
-	if err := s.interruptInteractiveWithCause(sessionID, managed.CauseMessageDismissedQuestion); err != nil {
+	if err := s.interruptInteractiveWithCause(sessionID, managed.CauseMessageDismissedPrompt); err != nil {
 		log.Printf("session %s: failed to dismiss pending tool call before message: %v", sessionID, err)
+		return
+	}
+	if question != nil && s.pendingQuestions.DeleteIf(sessionID, question.ToolUseID) {
+		s.manager.GetBroadcaster(sessionID).Send(`{"type":"question_cleared"}`)
+	}
+	if permission != nil {
+		s.permissions.DeleteIf(sessionID, permission)
 	}
 }
 

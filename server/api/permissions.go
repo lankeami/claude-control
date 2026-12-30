@@ -46,6 +46,18 @@ func (pm *PermissionManager) Delete(sessionID string) {
 	delete(pm.pending, sessionID)
 }
 
+// DeleteIf clears the session's pending permission only when it is still p,
+// so a late cleanup can't wipe a newer request. Reports whether it deleted.
+func (pm *PermissionManager) DeleteIf(sessionID string, p *PendingPermission) bool {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	if p == nil || pm.pending[sessionID] != p {
+		return false
+	}
+	delete(pm.pending, sessionID)
+	return true
+}
+
 // permissionTimeout is a var so tests can shorten the long-poll.
 var permissionTimeout = 5 * time.Minute
 
