@@ -40,12 +40,6 @@ func (pm *PermissionManager) Get(sessionID string) *PendingPermission {
 	return pm.pending[sessionID]
 }
 
-func (pm *PermissionManager) Delete(sessionID string) {
-	pm.mu.Lock()
-	defer pm.mu.Unlock()
-	delete(pm.pending, sessionID)
-}
-
 // DeleteIf clears the session's pending permission only when it is still p,
 // so a late cleanup can't wipe a newer request. Reports whether it deleted.
 func (pm *PermissionManager) DeleteIf(sessionID string, p *PendingPermission) bool {

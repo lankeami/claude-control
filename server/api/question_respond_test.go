@@ -669,7 +669,7 @@ func TestQuestionRespond_PermissionAfterEnterRefusesRetry(t *testing.T) {
 	e.assertKeys(t, []string{keyDown, keyEnter})
 	e.assertClaimed(t, true)
 	e.mock.OnSendKeys = nil
-	e.s.permissions.Delete(e.id)
+	e.s.permissions.DeleteIf(e.id, e.s.permissions.Get(e.id))
 
 	code, text = e.postWithBody(t, q2Body)
 	if code != http.StatusConflict || !strings.Contains(text, errQuestionClaimed.Error()) {
@@ -691,7 +691,7 @@ func TestQuestionRespond_PermissionBeforeAnyKeyAllowsRetry(t *testing.T) {
 	// The guard runs before every key, not only before Enter.
 	e.assertKeys(t, nil)
 	e.assertClaimed(t, false)
-	e.s.permissions.Delete(e.id)
+	e.s.permissions.DeleteIf(e.id, e.s.permissions.Get(e.id))
 
 	code, text = e.postWithBody(t, q2Body)
 	if code != http.StatusOK {
