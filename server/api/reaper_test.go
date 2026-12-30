@@ -281,3 +281,42 @@ func TestReapNoticeTextMatchesLiveNotice(t *testing.T) {
 		}
 	}
 }
+
+// Review round 1 (issue #390): a failing DB write in the reap callback (the
+// system row or the activity_state reset) is only logged; the reap event is
+// still broadcast so the UI learns the session was closed.
+func TestReapBroadcastsEvenWhenStoreWritesFail(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := store.CreateManagedSession(t.TempDir(), "", 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := managed.NewManager(managed.Config{ClaudeBin: "cat"})
+	WireReaper(mgr, store)
+	ch := mgr.GetBroadcaster(sess.ID).Subscribe()
+
+	proc, err := mgr.EnsureProcess(sess.ID, managed.SpawnOpts{CWD: "/tmp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proc.LastActivity = time.Now().Add(-1 * time.Hour)
+
+	store.Close() // every store write in the callback now fails
+	mgr.ReapIdle(30 * time.Minute)
+
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case msg := <-ch:
+			if strings.Contains(msg, `"reaped":true`) && strings.Contains(msg, sess.ID) {
+				return
+			}
+		case <-deadline:
+			t.Fatal("reap event not broadcast after store write failures")
+		}
+	}
+}
