@@ -64,18 +64,22 @@ func WireReaper(mgr *managed.Manager, store *db.Store) {
 	// leave a durable row. Clear and delete do not: the handler erases the
 	// conversation right after the teardown (clear sets cleared_at, delete
 	// removes the session), so those causes survive only in the server log.
-	mgr.SetShutdownCallback(func(sessionID, reason string) {
+	mgr.SetShutdownCallback(func(sessionID, reason string, shutdownErr error) {
 		if reason == managed.ShutdownReasonClear || reason == managed.ShutdownReasonDelete {
 			return
 		}
-		if _, err := store.CreateMessage(sessionID, "system", shutdownNoticeText(sessionID, reason), 0); err != nil {
+		if _, err := store.CreateMessage(sessionID, "system", shutdownNoticeText(sessionID, reason, shutdownErr), 0); err != nil {
 			log.Printf("failed to record shutdown (%s) for session %s: %v", reason, sessionID, err)
 		}
 	})
 }
 
-// shutdownNoticeText is the system row recorded for a non-reap shutdown.
-func shutdownNoticeText(sessionID, reason string) string {
+// shutdownNoticeText is the system row recorded for a non-reap shutdown. A
+// failed shutdown says so instead of claiming the process stopped.
+func shutdownNoticeText(sessionID, reason string, shutdownErr error) string {
+	if shutdownErr != nil {
+		return fmt.Sprintf("Controller attempted to stop the session process but it failed (reason: %s): %v (session %s)", reason, shutdownErr, sessionID)
+	}
 	return fmt.Sprintf("Session process stopped by the controller (reason: %s) (session %s)", reason, sessionID)
 }
 

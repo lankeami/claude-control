@@ -82,9 +82,10 @@ type Manager struct {
 	onReap func(sessionID string, idleFor time.Duration)
 
 	// onShutdown is invoked after a non-reap controller-initiated shutdown
-	// (Teardown, ShutdownAll) actually stopped a process, with its cause, so
-	// callers can record it durably (issue #416).
-	onShutdown func(sessionID, reason string)
+	// (Teardown, ShutdownAll) of a running process, with its cause and the
+	// shutdown error (nil when the process stopped), so callers can record
+	// it durably (issue #416).
+	onShutdown func(sessionID, reason string, err error)
 
 	// harnessInterrupts holds, per session, the cause of the most recent
 	// controller-originated (harness) interrupt that has not yet been
@@ -239,8 +240,12 @@ func (m *Manager) Interrupt(sessionID string) error {
 	if !ok {
 		return fmt.Errorf("no running process for session %s", sessionID)
 	}
-	return interruptProcess(proc.Cmd.Process)
+	return interruptProcessFn(proc.Cmd.Process)
 }
+
+// interruptProcessFn is interruptProcess, swappable so tests can make an
+// interrupt fail.
+var interruptProcessFn = interruptProcess
 
 // SetBackgroundActivityFn installs the probe ReapIdle consults before
 // reaping a session that is past the turn-idle threshold.
@@ -282,8 +287,9 @@ const (
 )
 
 // SetShutdownCallback installs a callback invoked after every Teardown or
-// ShutdownAll that stopped a running process, with the session ID and cause.
-func (m *Manager) SetShutdownCallback(fn func(sessionID, reason string)) {
+// ShutdownAll of a running process, with the session ID, cause and the
+// shutdown error (nil on success).
+func (m *Manager) SetShutdownCallback(fn func(sessionID, reason string, err error)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.onShutdown = fn
@@ -291,13 +297,18 @@ func (m *Manager) SetShutdownCallback(fn func(sessionID, reason string)) {
 
 // notifyShutdown logs a controller-initiated shutdown and reports it to the
 // installed shutdown callback, so no shutdown path is silent (issue #416).
-func (m *Manager) notifyShutdown(sessionID, reason string) {
-	log.Printf("session %s: process shut down by controller (reason: %s)", sessionID, reason)
+// A failed shutdown is reported with its error rather than as a clean stop.
+func (m *Manager) notifyShutdown(sessionID, reason string, err error) {
+	if err != nil {
+		log.Printf("session %s: controller shutdown failed (reason: %s): %v", sessionID, reason, err)
+	} else {
+		log.Printf("session %s: process shut down by controller (reason: %s)", sessionID, reason)
+	}
 	m.mu.Lock()
 	fn := m.onShutdown
 	m.mu.Unlock()
 	if fn != nil {
-		fn(sessionID, reason)
+		fn(sessionID, reason, err)
 	}
 }
 
@@ -500,7 +511,8 @@ func (m *Manager) Teardown(sessionID string, timeout time.Duration) error {
 
 // TeardownWithReason stops every process the session has running and, when
 // one was running, logs and reports the shutdown with reason (issue #416).
-func (m *Manager) TeardownWithReason(sessionID string, timeout time.Duration, reason string) error {
+// A failed shutdown is reported with its error, not as a clean stop.
+func (m *Manager) TeardownWithReason(sessionID string, timeout time.Duration, reason string) (err error) {
 	// Teardown ends the session's conversation (kill, clear, resume,
 	// delete): drop any pending harness cause so it never labels a later
 	// prompt or lingers in the map.
@@ -510,7 +522,7 @@ func (m *Manager) TeardownWithReason(sessionID string, timeout time.Duration, re
 	stopped := false
 	defer func() {
 		if stopped {
-			m.notifyShutdown(sessionID, reason)
+			m.notifyShutdown(sessionID, reason, err)
 		}
 	}()
 	if m.IsInteractiveRunning(sessionID) {
@@ -619,24 +631,28 @@ func (m *Manager) ShutdownAll(timeout time.Duration) {
 	}
 	m.mu.Unlock()
 
-	stopped := map[string]bool{}
+	// stopped maps each session to its first shutdown error (nil when
+	// every process stopped), so a session in several lists reports once.
+	stopped := map[string]error{}
+	record := func(id string, err error) {
+		if prev, seen := stopped[id]; !seen || prev == nil {
+			stopped[id] = err
+		}
+	}
 	for _, id := range ids {
 		log.Printf("shutting down process for session %s", id)
-		m.GracefulShutdown(id, timeout)
-		stopped[id] = true
+		record(id, m.GracefulShutdown(id, timeout))
 	}
 	for _, id := range iids {
 		log.Printf("shutting down interactive process for session %s", id)
-		m.shutdownInteractive(id, timeout, ShutdownReasonServer)
-		stopped[id] = true
+		record(id, m.shutdownInteractive(id, timeout, ShutdownReasonServer))
 	}
 	for _, id := range cids {
 		log.Printf("shutting down codex process for session %s", id)
-		m.ShutdownCodex(id, timeout)
-		stopped[id] = true
+		record(id, m.ShutdownCodex(id, timeout))
 	}
-	for id := range stopped {
-		m.notifyShutdown(id, ShutdownReasonServer)
+	for id, err := range stopped {
+		m.notifyShutdown(id, ShutdownReasonServer, err)
 	}
 }
 
