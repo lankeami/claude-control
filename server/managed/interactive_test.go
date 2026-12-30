@@ -1663,3 +1663,50 @@ func TestWorkflowCancelDescriptionReadsAsUserStop(t *testing.T) {
 		t.Errorf("workflow_cancel description = %q reads as automatic", d)
 	}
 }
+
+// Issue #416: every controller-initiated shutdown reports its cause so the
+// API layer can record a DB row; nothing shuts a session down silently.
+func TestTeardownWithReasonReportsShutdown(t *testing.T) {
+	m := newTestManager("cat")
+	type call struct{ id, reason string }
+	var got []call
+	m.SetShutdownCallback(func(id, reason string) { got = append(got, call{id, reason}) })
+
+	// Nothing running: no shutdown, no report.
+	if err := m.TeardownWithReason("none", time.Second, "kill"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("teardown of idle session reported %v", got)
+	}
+
+	if _, err := m.EnsureInteractive("s-kill", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.TeardownWithReason("s-kill", time.Second, "kill"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != (call{"s-kill", "kill"}) {
+		t.Fatalf("shutdown reports = %v, want [{s-kill kill}]", got)
+	}
+}
+
+func TestShutdownAllReportsServerShutdown(t *testing.T) {
+	m := newTestManager("cat")
+	var mu sync.Mutex
+	reasons := map[string]string{}
+	m.SetShutdownCallback(func(id, reason string) {
+		mu.Lock()
+		reasons[id] = reason
+		mu.Unlock()
+	})
+	if _, err := m.EnsureInteractive("s-all", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	m.ShutdownAll(time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	if reasons["s-all"] != ShutdownReasonServer {
+		t.Fatalf("ShutdownAll reason = %q, want %q", reasons["s-all"], ShutdownReasonServer)
+	}
+}

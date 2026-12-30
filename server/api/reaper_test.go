@@ -320,3 +320,42 @@ func TestReapBroadcastsEvenWhenStoreWritesFail(t *testing.T) {
 		}
 	}
 }
+
+// Issue #416: a controller-initiated shutdown other than a reap (kill, clear,
+// resume, delete, server shutdown) must still leave a durable row naming the
+// cause.
+func TestShutdownCallbackInsertsSystemMessage(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	sess, err := store.CreateManagedSession(t.TempDir(), "", 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := managed.NewManager(managed.Config{ClaudeBin: "cat"})
+	WireReaper(mgr, store)
+
+	proc, err := mgr.EnsureProcess(sess.ID, managed.SpawnOpts{CWD: "/tmp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.TeardownWithReason(sess.ID, 2*time.Second, "kill"); err != nil {
+		t.Fatal(err)
+	}
+	<-proc.Done
+
+	msgs, err := store.ListMessages(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range msgs {
+		if m.Role == "system" && strings.Contains(m.Content, "kill") && strings.Contains(m.Content, sess.ID) {
+			return
+		}
+	}
+	t.Fatalf("no system row naming the kill shutdown; got %+v", msgs)
+}

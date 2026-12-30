@@ -547,3 +547,28 @@ func TestIdleTimeoutConfigZeroDefaultsTo30(t *testing.T) {
 		t.Errorf("IdleTimeout()=%v, want 30m", got)
 	}
 }
+
+// Issue #416: a CLI-internal turn (task-notification wakeup, background
+// workflow completion, Monitor event) only grows the session's own transcript
+// <projDir>/<uuid>.jsonl, which sits beside the per-session directory. The
+// probe must count it as activity so the reaper never kills a session whose
+// transcript is still growing.
+func TestLatestBackgroundActivityCountsMainTranscript(t *testing.T) {
+	proj := t.TempDir()
+	sessionDir := filepath.Join(proj, "abc-uuid")
+	transcript := sessionDir + ".jsonl"
+	if err := os.WriteFile(transcript, []byte("{}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	recent := time.Now().Add(-30 * time.Second)
+	if err := os.Chtimes(transcript, recent, recent); err != nil {
+		t.Fatal(err)
+	}
+	got := LatestBackgroundActivity(sessionDir)
+	if got.IsZero() {
+		t.Fatal("main transcript growth not counted as activity")
+	}
+	if diff := got.Sub(recent); diff < -2*time.Second || diff > 2*time.Second {
+		t.Errorf("got %v, want ~%v", got, recent)
+	}
+}
