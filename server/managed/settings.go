@@ -63,11 +63,15 @@ func WriteSessionSettings(dir, binaryPath, sessionID string, port int, allowedTo
 	}
 	catchAll := hookMatcher{Hooks: []hookCmd{{Type: "command", Command: preToolCmd}}}
 
+	// UserPromptSubmit carries additionalContext labeling a pending
+	// harness-originated interrupt so the model doesn't read the CLI's
+	// rejection text as a user decision.
 	settings := map[string]any{
 		"hooks": map[string]any{
 			"SessionStart":      mk("session_start", 0),
 			"Stop":              mk("stop", 0),
 			"Notification":      mk("notification", 0),
+			"UserPromptSubmit":  mk("user_prompt_submit", 0),
 			"PermissionRequest": mk("permission_request", permissionRequestHookTimeout),
 			"PreToolUse":        append(question, catchAll),
 		},

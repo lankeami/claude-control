@@ -249,6 +249,19 @@ func (m *MockManager) ConsumeHarnessInterrupt(sessionID string) (managed.Harness
 	return cause, ok
 }
 
+// ConsumeHarnessFollowUp mirrors managed.Manager: consumes the pending cause
+// only when it needs a proactive follow-up.
+func (m *MockManager) ConsumeHarnessFollowUp(sessionID string) (managed.HarnessCause, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cause, ok := m.pendingHarness[sessionID]
+	if !ok || !cause.NeedsFollowUp() {
+		return "", false
+	}
+	delete(m.pendingHarness, sessionID)
+	return cause, true
+}
+
 func (m *MockManager) InterruptCausesCopy() []managed.HarnessCause {
 	m.mu.Lock()
 	defer m.mu.Unlock()

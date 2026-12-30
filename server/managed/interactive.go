@@ -1012,6 +1012,30 @@ func HarnessInterruptContext(cause HarnessCause) string {
 		"continue with the task.", string(cause), cause.Description())
 }
 
+// NeedsFollowUp reports whether an interrupt with this cause should be
+// labeled by a proactive follow-up message once the session goes idle. The
+// UserPromptSubmit hook only fires on the user's next prompt; for relay
+// failures the user never asked the agent to stop, so waiting for that prompt
+// would leave the model believing the user declined. Stop-like causes (turn
+// limit, budget cap, stop button, workflow cancel, reap/exit) must not start
+// a new turn and are labeled on the next UserPromptSubmit instead.
+func (c HarnessCause) NeedsFollowUp() bool {
+	switch c {
+	case CausePermissionTimeout, CausePermissionRelayError, CauseQuestionDeliveryFailure:
+		return true
+	}
+	return false
+}
+
+// HarnessInterruptFollowUp is the short labeled message sent as a new prompt
+// when hook additionalContext cannot reach the model in time.
+func HarnessInterruptFollowUp(cause HarnessCause) string {
+	return fmt.Sprintf("[claude-controller harness notice] Your last tool call was interrupted by the "+
+		"claude-controller harness, not the user (cause: %s - %s). The \"user does not want to proceed\" "+
+		"text was NOT the user's decision. Do not treat it as a rejection: check with the user before "+
+		"treating it as a decision, then continue.", string(cause), cause.Description())
+}
+
 // InterruptInteractive sends ESC, which gracefully interrupts the current
 // turn in interactive Claude Code without killing the process. It records no
 // harness cause; server-originated interrupts must use
@@ -1059,6 +1083,20 @@ func (m *Manager) ConsumeHarnessInterrupt(sessionID string) (HarnessCause, bool)
 		delete(m.harnessInterrupts, sessionID)
 	}
 	return cause, ok
+}
+
+// ConsumeHarnessFollowUp returns and clears the session's pending harness
+// interrupt only when its cause needs a proactive follow-up message;
+// other causes stay pending for the next UserPromptSubmit hook.
+func (m *Manager) ConsumeHarnessFollowUp(sessionID string) (HarnessCause, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cause, ok := m.harnessInterrupts[sessionID]
+	if !ok || !cause.NeedsFollowUp() {
+		return "", false
+	}
+	delete(m.harnessInterrupts, sessionID)
+	return cause, true
 }
 
 // SignalStop records a Stop-hook event for the session (non-blocking).

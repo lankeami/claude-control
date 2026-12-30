@@ -70,7 +70,7 @@ func main() {
 			}
 			return
 		}
-		if err := hooksignal.Run(*event, *sessionID, *hookPort, *keyFile, os.Stdin); err != nil {
+		if err := hooksignal.RunWithOutput(*event, *sessionID, *hookPort, *keyFile, os.Stdin, os.Stdout); err != nil {
 			log.Printf("hook-signal: %v", err)
 		}
 		return

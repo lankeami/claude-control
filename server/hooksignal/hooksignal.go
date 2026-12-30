@@ -38,6 +38,13 @@ func readAPIKey(keyFile string) (string, error) {
 // the local server. Callers must treat errors as non-fatal: a broken relay
 // must never block Claude (main.go ignores the returned error and exits 0).
 func Run(event, sessionID string, port int, keyFile string, stdin io.Reader) error {
+	return RunWithOutput(event, sessionID, port, keyFile, stdin, io.Discard)
+}
+
+// RunWithOutput is Run, but forwards a hookSpecificOutput response from the
+// server (e.g. UserPromptSubmit additionalContext labeling a harness
+// interrupt) to stdout so Claude Code injects it. A bare {} writes nothing.
+func RunWithOutput(event, sessionID string, port int, keyFile string, stdin io.Reader, stdout io.Writer) error {
 	apiKey, err := readAPIKey(keyFile)
 	if err != nil {
 		return err
@@ -84,9 +91,16 @@ func Run(event, sessionID string, port int, keyFile string, stdin io.Reader) err
 		return err
 	}
 	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("server returned %d", resp.StatusCode)
+	}
+	var out struct {
+		HookSpecificOutput json.RawMessage `json:"hookSpecificOutput"`
+	}
+	if json.Unmarshal(respBody, &out) == nil && len(out.HookSpecificOutput) > 0 && string(out.HookSpecificOutput) != "null" {
+		_, err = stdout.Write(respBody)
+		return err
 	}
 	return nil
 }
