@@ -889,8 +889,11 @@ func (m *Manager) SendPrompt(sessionID, text string) error {
 	// may still be pending here; this ESC (and the stale-input clear above)
 	// then dismisses it as a tool rejection. Only the web-message path
 	// (handleSendMessageInteractive -> labelDismissedToolCall) labels that
-	// case, with CauseMessageDismissedPrompt (#414); other callers send their
-	// prompts only between turns, when no dialog is pending.
+	// case, with CauseMessageDismissedPrompt (#414). The only SendPrompt
+	// callers are api.runInteractiveTurns: the first prompt of a web message
+	// (labeled above), and the auto-continue prompt and "/compact", both sent
+	// after the previous turn's Stop hook, when no dialog can be pending. A
+	// new caller that can run mid-turn must call labelDismissedToolCall too.
 	if _, err := proc.PTY.Write([]byte("\x1b")); err != nil {
 		return err
 	}
