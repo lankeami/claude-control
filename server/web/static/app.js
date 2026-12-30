@@ -2668,6 +2668,14 @@ document.addEventListener('alpine:init', () => {
               timestamp: new Date().toISOString()
             });
             this.$nextTick(() => this.scrollToBottom());
+          } else if (data.type === 'harness_interrupt') {
+            // Controller-originated interrupt (issue #410): shown as its own
+            // notice so it is never mistaken for a user rejection.
+            const hiMsg = (window._ccHarnessInterruptFromEvent || (() => null))(data);
+            if (hiMsg) {
+              this.chatMessages.push(hiMsg);
+              this.$nextTick(() => this.scrollToBottom());
+            }
           } else if (data.type === 'system' && data.reaped === true) {
             // Idle reaper closed the process (issue #390). The next message
             // respawns it with --resume, so tell the user and mark it idle.
@@ -3018,11 +3026,15 @@ document.addEventListener('alpine:init', () => {
         if (!res.ok) return;
         const msgs = await res.json();
         this.chatMessages = (msgs || [])
-          .filter(m => m.role === 'user' || m.role === 'assistant' || m.role === 'narration' || m.msg_type === 'narration' || m.role === 'activity' || m.role === 'shell' || m.role === 'shell_output' || (m.role === 'system' && m.content && (m.content.includes('"error"') || m.content.startsWith('Auto-continu'))))
+          .filter(m => m.role === 'user' || m.role === 'assistant' || m.role === 'narration' || m.msg_type === 'narration' || m.role === 'activity' || m.role === 'shell' || m.role === 'shell_output' || m.role === 'harness_interrupt' || (m.role === 'system' && m.content && (m.content.includes('"error"') || m.content.startsWith('Auto-continu'))))
           .map(m => {
             const narr = (typeof window._ccNarrationFromHistory === 'function')
               ? window._ccNarrationFromHistory(m) : null;
             if (narr) return narr;
+            if (m.role === 'harness_interrupt') {
+              const hi = (window._ccHarnessInterruptFromHistory || (() => null))(m);
+              if (hi) return hi;
+            }
             if (m.role === 'activity') {
               return {
                 role: 'activity',

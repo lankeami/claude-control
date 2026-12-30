@@ -3359,3 +3359,16 @@ body {
 .transcript-message small { opacity: 0.6; display: block; }
 .transcript-message .transcript-body pre { overflow-x: auto; }
 .error-item { padding: 6px 8px; background: rgba(239, 68, 68, 0.08); border-left: 3px solid #ef4444; margin-bottom: 6px; overflow-wrap: anywhere; }
+
+/* Controller-originated interrupt notice (issue #410) - distinct from user rejections */
+.harness-interrupt-msg {
+  text-align: center;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--text-muted);
+  border: 1px dashed var(--border, currentColor);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 8px auto;
+  max-width: 90%;
+}

@@ -35,6 +35,7 @@
   <script type="module" src="/agent-tracker.js"></script>
   <script type="module" src="/question-dedup.js"></script>
   <script type="module" src="/reap-notice.js"></script>
+  <script type="module" src="/harness-interrupt.js"></script>
   <script type="module" src="/question-answers.js"></script>
   <script type="module" src="/narration-render.js"></script>
   <script type="module" src="/workflow-run-card.js"></script>
@@ -752,6 +753,11 @@
                         <span class="exit-badge" :class="msg.exitCode === 0 ? 'exit-success' : 'exit-error'"
                               x-text="msg.timedOut ? 'timeout' : ('exit ' + msg.exitCode)"></span>
                       </div>
+                    </div>
+                  </template>
+                  <template x-if="msg.role === 'harness_interrupt'">
+                    <div class="chat-msg system-msg harness-interrupt-msg" role="status" :title="msg.detail">
+                      <span x-text="msg.content"></span>
                     </div>
                   </template>
                   <template x-if="msg.isAutoContinue">
