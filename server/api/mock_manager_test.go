@@ -291,6 +291,15 @@ func (m *MockManager) RecordHarnessShutdown(sessionID, reason string) {
 	m.pendingShutdown[sessionID] = reason
 }
 
+// DropHarnessNotes clears the session's pending harness interrupt cause and
+// shutdown note, mirroring managed.Manager.
+func (m *MockManager) DropHarnessNotes(sessionID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.pendingHarness, sessionID)
+	delete(m.pendingShutdown, sessionID)
+}
+
 // ConsumeHarnessShutdown returns and clears the session's pending harness
 // shutdown note, mirroring managed.Manager.
 func (m *MockManager) ConsumeHarnessShutdown(sessionID string) (string, bool) {
