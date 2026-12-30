@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -187,5 +189,80 @@ func TestWebMessageWithNothingPendingRecordsNoHarnessCause(t *testing.T) {
 	e.send(t, "hello")
 	if c := e.mock.InterruptCausesCopy(); len(c) != 0 {
 		t.Fatalf("harness causes = %v, want none", c)
+	}
+}
+
+// TestWebMessageDuringQuestionDeliveryNeverInterleavesKeys: a web message
+// sent while a /question-respond delivery is mid-sequence must not dismiss
+// the dialog under it. The dismissal waits for the delivery (they share the
+// per-session key lock), so no answer key ever lands after the dismiss ESC
+// and the user's answer is delivered whole (#420 review round 1).
+func TestWebMessageDuringQuestionDeliveryNeverInterleavesKeys(t *testing.T) {
+	shrinkQuestionDelays(t)
+	e := newInteractiveSendEnv(t, "waiting", true)
+	e.pend(t, storedQuestion(3, false), storedQuestion(3, false))
+
+	started := make(chan struct{})
+	var once sync.Once
+	e.mock.OnSendKeys = func(_, _ string) error {
+		once.Do(func() { close(started) })
+		return nil
+	}
+	var mu sync.Mutex
+	keysAtEsc := -1
+	e.mock.OnInterruptInteractiveWithCause = func(string, managed.HarnessCause) error {
+		mu.Lock()
+		keysAtEsc = len(e.mock.SentKeysCopy())
+		mu.Unlock()
+		// Give a racing delivery time to keep typing after the ESC.
+		time.Sleep(200 * time.Millisecond)
+		return nil
+	}
+
+	type result struct {
+		code int
+		body string
+	}
+	delivery := make(chan result, 1)
+	go func() {
+		code, body := e.postWithBody(t, `{"tool_use_id":"toolu_q1","answers":[{"option_index":2},{"option_index":2}]}`)
+		delivery <- result{code, body}
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("delivery never started")
+	}
+
+	sess, err := e.s.store.GetSession(e.id)
+	if err != nil || sess == nil {
+		t.Fatalf("session: %v", err)
+	}
+	sent := make(chan struct{})
+	go func() {
+		e.s.handleSendMessageInteractive(httptest.NewRecorder(), sess, "a new message", "", nil)
+		close(sent)
+	}()
+
+	var res result
+	select {
+	case res = <-delivery:
+	case <-time.After(5 * time.Second):
+		t.Fatal("delivery did not finish")
+	}
+	select {
+	case <-sent:
+	case <-time.After(5 * time.Second):
+		t.Fatal("web message send did not finish")
+	}
+
+	mu.Lock()
+	esc := keysAtEsc
+	mu.Unlock()
+	if keys := e.mock.SentKeysCopy(); esc != -1 && len(keys) > esc {
+		t.Fatalf("%d answer keys sent after the dismiss ESC (keys=%q, esc after %d)", len(keys)-esc, keys, esc)
+	}
+	if res.code != http.StatusOK {
+		t.Errorf("delivery status = %d (%q), want 200: the answer should complete before the message", res.code, res.body)
 	}
 }
