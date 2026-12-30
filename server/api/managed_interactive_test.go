@@ -1551,6 +1551,27 @@ func TestReapedSessionResumesOnNextMessage(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
+	// The interactive reap must broadcast the reap event and reset the row
+	// to idle (issue #390) before the next message.
+	reapDeadline := time.After(5 * time.Second)
+waitReap:
+	for {
+		select {
+		case msg := <-events:
+			var evt map[string]any
+			if json.Unmarshal([]byte(msg), &evt) == nil && evt["reaped"] == true && evt["session_id"] == sess.ID {
+				break waitReap
+			}
+		case <-reapDeadline:
+			t.Fatal("no reap event broadcast for the reaped interactive session")
+		}
+	}
+	if got, err := store.GetSession(sess.ID); err != nil {
+		t.Fatal(err)
+	} else if got.ActivityState != "idle" {
+		t.Errorf("activity_state after interactive reap = %q, want idle", got.ActivityState)
+	}
+
 	// Turn 2: the next message must respawn with --resume and stream a reply.
 	resp, err = sendMessage(ts, sess.ID, "message after reap")
 	if err != nil {
