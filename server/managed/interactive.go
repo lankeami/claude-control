@@ -976,6 +976,42 @@ func (c HarnessCause) Valid() bool {
 	return false
 }
 
+// Description returns a short human-readable explanation of the cause.
+func (c HarnessCause) Description() string {
+	switch c {
+	case CauseTurnLimit:
+		return "the session hit its configured turn limit"
+	case CauseBudgetCap:
+		return "the session hit its configured budget cap"
+	case CauseStopButton:
+		return "the stop button was pressed in the controller app"
+	case CausePermissionTimeout:
+		return "a relayed permission request timed out with no answer"
+	case CausePermissionRelayError:
+		return "the permission relay failed"
+	case CauseQuestionDeliveryFailure:
+		return "delivering an AskUserQuestion answer failed"
+	case CauseSessionReaped:
+		return "the idle session process was reaped"
+	case CauseSessionExit:
+		return "the session process was shut down"
+	case CauseWorkflowCancel:
+		return "a workflow cancelled this agent"
+	}
+	return "an unspecified controller action"
+}
+
+// HarnessInterruptContext is the text injected into the model's context
+// after a controller-originated interrupt, so the CLI's standard "the user
+// does not want to proceed" rejection is not mistaken for a user decision.
+func HarnessInterruptContext(cause HarnessCause) string {
+	return fmt.Sprintf("Note from the claude-controller harness: the most recent tool rejection or "+
+		"\"Request interrupted by user\" message was caused by the claude-controller harness, "+
+		"not the user (cause: %s - %s). It was NOT the user's decision. Do not treat it as the "+
+		"user declining; check with the user before treating it as a decision, and otherwise "+
+		"continue with the task.", string(cause), cause.Description())
+}
+
 // InterruptInteractive sends ESC, which gracefully interrupts the current
 // turn in interactive Claude Code without killing the process. It records no
 // harness cause; server-originated interrupts must use
