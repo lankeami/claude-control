@@ -19,7 +19,7 @@ func TestHarnessShutdownAdditionalContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	mock.SetInteractiveRunning(sess.ID, true)
-	mock.RecordHarnessShutdown(sess.ID, "idle reap")
+	mock.RecordHarnessShutdown(sess.ID, managed.ShutdownReasonIdleReap)
 
 	out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`)
 	if out.HookSpecificOutput == nil {
@@ -27,7 +27,7 @@ func TestHarnessShutdownAdditionalContext(t *testing.T) {
 	}
 	// The handler passes the managed text through whole, including the
 	// harness authenticity suffix (review round 1, #422).
-	if ctx, want := out.HookSpecificOutput.AdditionalContext, managed.HarnessShutdownContext("idle reap"); ctx != want {
+	if ctx, want := out.HookSpecificOutput.AdditionalContext, managed.HarnessShutdownContext(managed.ShutdownReasonIdleReap); ctx != want {
 		t.Errorf("additionalContext = %q, want %q", ctx, want)
 	}
 	if out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`); out.HookSpecificOutput != nil {
@@ -47,17 +47,17 @@ func TestHarnessShutdownAndInterruptBothDelivered(t *testing.T) {
 	if err := mock.InterruptInteractiveWithCause(sess.ID, managed.CauseTurnLimit); err != nil {
 		t.Fatal(err)
 	}
-	mock.RecordHarnessShutdown(sess.ID, "kill")
+	mock.RecordHarnessShutdown(sess.ID, managed.ShutdownReasonKill)
 
 	out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`)
 	if out.HookSpecificOutput == nil {
 		t.Fatal("no hookSpecificOutput")
 	}
-	ctx := out.HookSpecificOutput.AdditionalContext
-	for _, want := range []string{"turn limit", "/exit", "kill"} {
-		if !strings.Contains(ctx, want) {
-			t.Errorf("additionalContext missing %q: %s", want, ctx)
-		}
+	// Both notes arrive whole, interrupt first, separated by a blank line
+	// (review round 1 of this PR's re-review, #422).
+	want := managed.HarnessInterruptContext(managed.CauseTurnLimit) + "\n\n" + managed.HarnessShutdownContext(managed.ShutdownReasonKill)
+	if ctx := out.HookSpecificOutput.AdditionalContext; ctx != want {
+		t.Errorf("additionalContext = %q, want %q", ctx, want)
 	}
 	// Both notes were consumed by the first prompt (review round 1, #422).
 	if out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`); out.HookSpecificOutput != nil {
@@ -86,7 +86,7 @@ func TestResumeHandlerDropsHarnessNotes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(projDir, "sessions-index.json"), []byte(index), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mock.RecordHarnessShutdown(sess.ID, "idle reap")
+	mock.RecordHarnessShutdown(sess.ID, managed.ShutdownReasonIdleReap)
 
 	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/resume", strings.NewReader(`{"session_id":"`+target+`"}`))
 	req.Header.Set("Authorization", "Bearer test-api-key")
