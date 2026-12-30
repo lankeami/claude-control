@@ -101,6 +101,11 @@ var validPermissionDecisions = map[string]bool{"allow": true, "allow_always": tr
 // permissionTimeout is a var so tests can shorten the long-poll.
 var permissionTimeout = 5 * time.Minute
 
+// onPermissionTimeout runs first in the long-poll's timeout branch. It is a
+// test seam: a test can remove the entry there to make the "answered at the
+// deadline" race deterministic.
+var onPermissionTimeout = func(sessionID string) {}
+
 func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
 
@@ -141,6 +146,7 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 	case reply := <-pending.ResponseCh:
 		writePermissionDecision(w, reply)
 	case <-time.After(permissionTimeout):
+		onPermissionTimeout(sessionID)
 		if !s.permissions.DeleteIf(sessionID, pending) {
 			// Answered or dismissed at the deadline: the remover already
 			// sent its value, so read it without blocking. Nothing there
