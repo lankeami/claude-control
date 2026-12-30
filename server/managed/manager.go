@@ -30,11 +30,11 @@ func cleanEnvForChild() []string {
 }
 
 type Config struct {
-	ClaudeBin          string
-	ClaudeArgs         []string
-	ClaudeEnv          []string
-	ServerPort         int
-	BinaryPath         string
+	ClaudeBin  string
+	ClaudeArgs []string
+	ClaudeEnv  []string
+	ServerPort int
+	BinaryPath string
 	// KeyFilePath is the api.key location hook-signal subprocesses must read
 	// (follows the --db directory rather than the default home location).
 	KeyFilePath        string
@@ -42,7 +42,7 @@ type Config struct {
 	// Mode selects the managed-session backend: "interactive" (long-lived
 	// interactive Claude Code under a PTY, billed via subscription) or
 	// "print" (legacy per-message claude -p, billed via API).
-	Mode    string
+	Mode     string
 	CodexBin string
 }
 
@@ -80,16 +80,23 @@ type Manager struct {
 	// onReap is invoked after a session's process is reaped for idleness,
 	// so callers can record the event durably (e.g. a system message row).
 	onReap func(sessionID string, idleFor time.Duration)
+
+	// harnessInterrupts holds, per session, the cause of the most recent
+	// controller-originated (harness) interrupt that has not yet been
+	// surfaced to the model. Guarded by mu. Kept on the Manager rather than
+	// the InteractiveProc so the cause survives the process exiting.
+	harnessInterrupts map[string]string
 }
 
 func NewManager(cfg Config) *Manager {
 	return &Manager{
-		cfg:          cfg,
-		procs:        make(map[string]*Process),
-		iprocs:       make(map[string]*InteractiveProc),
-		cprocs:       make(map[string]*CodexProc),
-		broadcasters: make(map[string]*Broadcaster),
-		mutexes:      make(map[string]*sync.Mutex),
+		cfg:               cfg,
+		procs:             make(map[string]*Process),
+		iprocs:            make(map[string]*InteractiveProc),
+		harnessInterrupts: make(map[string]string),
+		cprocs:            make(map[string]*CodexProc),
+		broadcasters:      make(map[string]*Broadcaster),
+		mutexes:           make(map[string]*sync.Mutex),
 	}
 }
 

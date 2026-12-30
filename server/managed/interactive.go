@@ -32,17 +32,17 @@ var interactiveCommands = map[string]bool{
 	// Password / credential prompts
 	"passwd": true,
 	// Interactive interpreters (bare invocation = REPL)
-	"python":  true,
-	"python3": true,
-	"node":    true,
-	"irb":     true,
-	"mongo":   true,
+	"python":    true,
+	"python3":   true,
+	"node":      true,
+	"irb":       true,
+	"mongo":     true,
 	"redis-cli": true,
 	// Editors and pagers
-	"vim":  true,
-	"nano": true,
-	"less": true,
-	"vi":   true,
+	"vim":   true,
+	"nano":  true,
+	"less":  true,
+	"vi":    true,
 	"emacs": true,
 	// System monitors
 	"top":  true,
@@ -160,14 +160,14 @@ type InteractiveProc struct {
 
 	opts InteractiveOpts
 
-	mu            sync.Mutex
-	tailStarted   bool
-	tailPath      string
-	tailCancel    context.CancelFunc
-	stopCh        chan struct{}
-	lastOutput    []byte
-	outTotal      int64
-	lastOutputAt  time.Time
+	mu                sync.Mutex
+	tailStarted       bool
+	tailPath          string
+	tailCancel        context.CancelFunc
+	stopCh            chan struct{}
+	lastOutput        []byte
+	outTotal          int64
+	lastOutputAt      time.Time
 	readyDone         bool
 	trustAnswered     bool
 	trustAnsweredAt   time.Time
@@ -947,6 +947,43 @@ func (m *Manager) SendKeys(sessionID, seq string) error {
 // turn in interactive Claude Code without killing the process.
 func (m *Manager) InterruptInteractive(sessionID string) error {
 	return m.SendKeys(sessionID, "\x1b")
+}
+
+// InterruptInteractiveWithCause sends ESC like InterruptInteractive, but marks
+// the interrupt as originating from the claude-controller harness (turn limit,
+// budget cap, relay failure, ...) rather than the user. On success the cause
+// is recorded as the session's pending harness interrupt so it can later be
+// surfaced to the model and the web UI. Nothing is recorded if the ESC could
+// not be delivered.
+func (m *Manager) InterruptInteractiveWithCause(sessionID, cause string) error {
+	if err := m.InterruptInteractive(sessionID); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.harnessInterrupts[sessionID] = cause
+	m.mu.Unlock()
+	return nil
+}
+
+// PendingHarnessInterrupt reports the cause of the session's pending harness
+// interrupt without clearing it.
+func (m *Manager) PendingHarnessInterrupt(sessionID string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cause, ok := m.harnessInterrupts[sessionID]
+	return cause, ok
+}
+
+// ConsumeHarnessInterrupt returns and clears the session's pending harness
+// interrupt cause.
+func (m *Manager) ConsumeHarnessInterrupt(sessionID string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cause, ok := m.harnessInterrupts[sessionID]
+	if ok {
+		delete(m.harnessInterrupts, sessionID)
+	}
+	return cause, ok
 }
 
 // SignalStop records a Stop-hook event for the session (non-blocking).
