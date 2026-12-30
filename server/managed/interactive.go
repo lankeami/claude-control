@@ -958,12 +958,13 @@ const (
 	CauseStopButton        HarnessCause = "stop_button"
 	CausePermissionTimeout HarnessCause = "permission_timeout"
 	CauseWorkflowCancel    HarnessCause = "workflow_cancel"
+	CauseWorkflowTimeout   HarnessCause = "workflow_timeout"
 )
 
 // Valid reports whether c is one of the known harness causes.
 func (c HarnessCause) Valid() bool {
 	switch c {
-	case CauseTurnLimit, CauseStopButton, CausePermissionTimeout, CauseWorkflowCancel:
+	case CauseTurnLimit, CauseStopButton, CausePermissionTimeout, CauseWorkflowCancel, CauseWorkflowTimeout:
 		return true
 	}
 	return false
@@ -987,6 +988,8 @@ func (c HarnessCause) Description() string {
 		return "a relayed permission request timed out with no answer"
 	case CauseWorkflowCancel:
 		return "a workflow cancelled this agent"
+	case CauseWorkflowTimeout:
+		return "a workflow step timed out"
 	}
 	return "an unspecified controller action"
 }
@@ -1040,10 +1043,17 @@ func (m *Manager) InterruptInteractiveWithCause(sessionID string, cause HarnessC
 	return nil
 }
 
+// recordHarnessInterrupt sets the session's pending harness cause. A pending
+// user-initiated stop is sticky: an automatic cause (turn limit, workflow
+// timeout) arriving before it is consumed does not replace it, so the model
+// is never told to carry on after a stop the user asked for.
 func (m *Manager) recordHarnessInterrupt(sessionID string, cause HarnessCause) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if prev, ok := m.harnessInterrupts[sessionID]; ok && prev.UserInitiated() && !cause.UserInitiated() {
+		return
+	}
 	m.harnessInterrupts[sessionID] = cause
-	m.mu.Unlock()
 }
 
 // PendingHarnessInterrupt reports the cause of the session's pending harness

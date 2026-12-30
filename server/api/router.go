@@ -80,8 +80,8 @@ func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath strin
 			}
 			return sess.ActivityState, nil
 		},
-		func(sessionID string) error {
-			return s.interruptManagedSession(sessionID)
+		func(sessionID string, cause managed.HarnessCause) error {
+			return s.interruptManagedSession(sessionID, cause)
 		},
 	)
 	s.workflowEngine.RecoverStaleRuns()

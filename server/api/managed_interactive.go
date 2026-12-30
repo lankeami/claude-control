@@ -1255,3 +1255,10 @@ func (s *Server) recordHarnessInterruptEvent(sessionID string, cause managed.Har
 	})
 	s.manager.GetBroadcaster(sessionID).Send(string(eventJSON))
 }
+
+// sessionTurnActive reports whether the session has a turn running, per its
+// persisted activity state.
+func (s *Server) sessionTurnActive(sessionID string) bool {
+	sess, err := s.store.GetSession(sessionID)
+	return err == nil && sess != nil && sess.ActivityState == "working"
+}

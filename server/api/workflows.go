@@ -313,13 +313,15 @@ func jsonQuote(s string) string {
 	return string(b)
 }
 
-// interruptManagedSession interrupts the running Claude process for a session.
-func (s *Server) interruptManagedSession(sessionID string) error {
+// interruptManagedSession interrupts the running Claude process for a session
+// on behalf of the workflow engine: cause is workflow_cancel for a cancelled
+// run and workflow_timeout for a step or parallel item that hit its deadline.
+func (s *Server) interruptManagedSession(sessionID string, cause managed.HarnessCause) error {
 	if s.manager == nil {
 		return nil
 	}
 	if s.manager.IsInteractiveRunning(sessionID) {
-		return s.interruptInteractiveWithCause(sessionID, managed.CauseWorkflowCancel)
+		return s.interruptInteractiveWithCause(sessionID, cause)
 	}
 	return s.manager.Interrupt(sessionID)
 }

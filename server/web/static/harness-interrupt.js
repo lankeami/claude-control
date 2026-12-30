@@ -12,6 +12,7 @@ const CAUSE_LABELS = {
   stop_button: 'stop button',
   permission_timeout: 'permission request timed out',
   workflow_cancel: 'workflow cancelled',
+  workflow_timeout: 'workflow step timed out',
 };
 
 export function harnessCauseLabel(cause) {

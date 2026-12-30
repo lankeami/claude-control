@@ -17,7 +17,7 @@ type WorkflowEngine struct {
 	store            *db.Store
 	sendMessage      func(sessionID, prompt string) error
 	getActivityState func(sessionID string) (string, error)
-	interruptSession func(sessionID string) error
+	interruptSession func(sessionID string, cause HarnessCause) error
 
 	mu           sync.Mutex
 	broadcasters map[string]*Broadcaster
@@ -30,7 +30,7 @@ func NewWorkflowEngine(
 	store *db.Store,
 	sendMessage func(sessionID, prompt string) error,
 	getActivityState func(sessionID string) (string, error),
-	interruptSession func(sessionID string) error,
+	interruptSession func(sessionID string, cause HarnessCause) error,
 ) *WorkflowEngine {
 	return &WorkflowEngine{
 		store:            store,
@@ -256,7 +256,7 @@ func (e *WorkflowEngine) executeStep(runID, sessionID string, step db.WorkflowSt
 		cancelled := e.cancelFlags[runID]
 		e.mu.Unlock()
 		if cancelled {
-			e.interruptSession(sessionID) //nolint:errcheck
+			e.interruptSession(sessionID, CauseWorkflowCancel) //nolint:errcheck
 			return false
 		}
 
@@ -272,7 +272,7 @@ func (e *WorkflowEngine) executeStep(runID, sessionID string, step db.WorkflowSt
 		select {
 		case <-deadline:
 			log.Printf("workflow engine: step %s timed out", step.ID)
-			e.interruptSession(sessionID) //nolint:errcheck
+			e.interruptSession(sessionID, CauseWorkflowTimeout) //nolint:errcheck
 			return false
 		case <-time.After(500 * time.Millisecond):
 			// poll again
@@ -286,6 +286,10 @@ type ParallelItem struct {
 	Prompt    string
 	Label     string
 }
+
+// parallelItemTimeout bounds how long one parallel item may run. Variable so
+// tests can shorten it.
+var parallelItemTimeout = 30 * time.Minute
 
 // ParallelResult captures the outcome of one parallel item.
 type ParallelResult struct {
@@ -333,8 +337,7 @@ func (e *WorkflowEngine) executeParallelItem(pipelineRunID string, item Parallel
 		return ParallelResult{Label: item.Label, Success: false, Error: err.Error()}
 	}
 
-	timeout := 30 * time.Minute
-	deadline := time.After(timeout)
+	deadline := time.After(parallelItemTimeout)
 
 	for {
 		state, err := e.getActivityState(item.SessionID)
@@ -347,7 +350,7 @@ func (e *WorkflowEngine) executeParallelItem(pipelineRunID string, item Parallel
 
 		select {
 		case <-deadline:
-			e.interruptSession(item.SessionID) //nolint:errcheck
+			e.interruptSession(item.SessionID, CauseWorkflowTimeout) //nolint:errcheck
 			return ParallelResult{Label: item.Label, Success: false, Error: "timeout"}
 		case <-time.After(500 * time.Millisecond):
 		}

@@ -17,6 +17,7 @@ test('labels every known harness cause and falls back to the raw cause', () => {
   assert.equal(harnessCauseLabel('stop_button'), 'stop button');
   assert.equal(harnessCauseLabel('permission_timeout'), 'permission request timed out');
   assert.equal(harnessCauseLabel('workflow_cancel'), 'workflow cancelled');
+  assert.equal(harnessCauseLabel('workflow_timeout'), 'workflow step timed out');
   assert.equal(harnessCauseLabel('something_new'), 'something_new');
   assert.equal(harnessCauseLabel(''), 'unknown cause');
   assert.equal(harnessCauseLabel(undefined), 'unknown cause');

@@ -30,8 +30,9 @@ func TestHarnessInterruptEvent(t *testing.T) {
 		{
 			name:  "stop button",
 			cause: "stop_button",
-			trigger: func(t *testing.T, ts *httptest.Server, _ *db.Store, mock *MockManager, sessionID string) {
+			trigger: func(t *testing.T, ts *httptest.Server, store *db.Store, mock *MockManager, sessionID string) {
 				mock.SetInteractiveRunning(sessionID, true)
+				store.UpdateActivityState(sessionID, "working")
 				req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sessionID+"/interrupt", nil)
 				req.Header.Set("Authorization", "Bearer test-api-key")
 				resp, err := http.DefaultClient.Do(req)
@@ -249,7 +250,6 @@ func TestWorkflowAgentInterruptRecordsHarnessEvent(t *testing.T) {
 		latest: map[string]string{"run2": snap},
 	})
 	mock.SetInteractiveRunning(sess.ID, true)
-	s.store.UpdateActivityState(sess.ID, "working")
 
 	b := mock.GetBroadcaster(sess.ID)
 	ch := b.Subscribe()
@@ -300,6 +300,7 @@ func TestFailedHarnessInterruptRecordsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	mock.SetInteractiveRunning(sess.ID, true)
+	store.UpdateActivityState(sess.ID, "working")
 	mock.OnInterruptInteractiveWithCause = func(string, managed.HarnessCause) error {
 		return errors.New("no interactive process")
 	}

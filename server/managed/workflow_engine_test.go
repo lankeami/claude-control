@@ -42,7 +42,7 @@ func TestWorkflowEngine_LinearRun(t *testing.T) {
 		return activityState, nil
 	}
 
-	interrupt := func(sessionID string) error { return nil }
+	interrupt := func(sessionID string, _ HarnessCause) error { return nil }
 
 	engine := NewWorkflowEngine(store, sendMessage, getActivity, interrupt)
 
@@ -139,7 +139,7 @@ func TestWorkflowEngine_ParallelRun(t *testing.T) {
 		return activityStates[sessionID], nil
 	}
 
-	interrupt := func(sessionID string) error { return nil }
+	interrupt := func(sessionID string, _ HarnessCause) error { return nil }
 	engine := NewWorkflowEngine(store, sendMessage, getActivity, interrupt)
 
 	// Create a pipeline run to track this
@@ -211,7 +211,7 @@ func TestWorkflowEngine_CancelRun(t *testing.T) {
 		return activityState, nil
 	}
 
-	interrupt := func(sessionID string) error {
+	interrupt := func(sessionID string, _ HarnessCause) error {
 		mu.Lock()
 		activityState = "idle"
 		mu.Unlock()
