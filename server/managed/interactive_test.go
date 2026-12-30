@@ -1586,3 +1586,16 @@ func TestHarnessInterruptContextDoesNotResumeOldTask(t *testing.T) {
 		}
 	}
 }
+
+// workflow_cancel is classed as user-initiated, so its description must read
+// as a stop from the controller app, not an automatic workflow action
+// (#410 review round 3).
+func TestWorkflowCancelDescriptionReadsAsUserStop(t *testing.T) {
+	d := strings.ToLower(CauseWorkflowCancel.Description())
+	if !strings.Contains(d, "from the controller app") {
+		t.Errorf("workflow_cancel description = %q, want it to say it was cancelled from the controller app", d)
+	}
+	if strings.Contains(d, "a workflow cancelled") {
+		t.Errorf("workflow_cancel description = %q reads as automatic", d)
+	}
+}
