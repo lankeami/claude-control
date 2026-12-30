@@ -1316,18 +1316,23 @@ func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveP
 	// Only label the /exit as the harness's when it reached the CLI. A failed
 	// write means the process is already exiting (e.g. the user's own /exit),
 	// and a wrong note is worse than a missing one.
-	if _, err := proc.PTY.Write([]byte("/exit\r")); err == nil {
-		m.recordHarnessShutdown(sessionID, reason)
-	} else {
-		log.Printf("session %s: /exit write failed, no harness shutdown note recorded: %v", sessionID, err)
+	_, writeErr := proc.PTY.Write([]byte("/exit\r"))
+	if writeErr != nil {
+		log.Printf("session %s: /exit write failed, no harness shutdown note recorded: %v", sessionID, writeErr)
 	}
 
 	select {
 	case <-proc.Done:
-		return nil
 	case <-time.After(timeout):
 		proc.Cmd.Process.Kill()
 		<-proc.Done
-		return nil
 	}
+	// Record the note only once the old process has exited: the dying CLI
+	// can still fire a UserPromptSubmit hook for the /exit, and the hook
+	// handler does not tell processes apart, so a note recorded earlier could
+	// be consumed by the process it describes instead of the next one.
+	if writeErr == nil {
+		m.recordHarnessShutdown(sessionID, reason)
+	}
+	return nil
 }

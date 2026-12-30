@@ -527,12 +527,13 @@ func (m *Manager) SpawnShell(sessionID string, opts ShellOpts) (*Process, error)
 // one was running, logs and reports the shutdown with reason (issue #416).
 // A failed shutdown is reported with its error, not as a clean stop.
 func (m *Manager) TeardownWithReason(sessionID string, timeout time.Duration, reason string) (err error) {
-	// Teardown ends the session's conversation (kill, clear, resume,
-	// delete): drop any pending harness cause so it never labels a later
-	// prompt or lingers in the map. A pending shutdown note (e.g. from an
-	// idle reap) is dropped too when the reason ends the conversation, even
-	// with no process running; kill keeps the conversation, and its own
-	// shutdown below records a fresh note.
+	// Teardown stops the session's process (kill, clear, resume, delete):
+	// drop any pending harness interrupt cause so it never labels a later
+	// prompt or lingers in the map. Clear, resume and delete also end the
+	// conversation, so a pending shutdown note (e.g. from an idle reap) is
+	// dropped for them too, even with no process running. Kill keeps the
+	// conversation: a pending note survives when no process runs, and a
+	// running process's shutdown below replaces it with a kill note.
 	m.mu.Lock()
 	delete(m.harnessInterrupts, sessionID)
 	if ReasonEndsConversation(reason) {
