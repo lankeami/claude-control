@@ -144,6 +144,14 @@ func TestHarnessShutdownContextUnknownReasonNotInterpolated(t *testing.T) {
 	if ctx != HarnessShutdownContext(shutdownReasonUnspecified) {
 		t.Fatalf("unknown reason context differs from the unspecified fallback: %s", ctx)
 	}
+	// Review round 3 (#422): the fallback (direct ShutdownInteractive) text
+	// itself is checked, including the authenticity suffix.
+	lower := strings.ToLower(ctx)
+	for _, want := range []string{"/exit", "harness", "not the user", "continue normally", "only arrive as hook context"} {
+		if !strings.Contains(lower, want) {
+			t.Errorf("fallback context missing %q: %s", want, ctx)
+		}
+	}
 }
 
 // Review round 1 (#422): the same set of reasons ends the conversation for
