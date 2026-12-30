@@ -1275,8 +1275,8 @@ func (s *Server) labelDismissedToolCall(sessionID string) {
 	if question != nil && s.pendingQuestions.DeleteIf(sessionID, question.ToolUseID) {
 		s.manager.GetBroadcaster(sessionID).Send(`{"type":"question_cleared"}`)
 	}
-	if permission != nil {
-		s.permissions.Dismiss(sessionID, permission)
+	if permission != nil && s.permissions.Dismiss(sessionID, permission) {
+		s.manager.GetBroadcaster(sessionID).Send(`{"type":"permission_cleared"}`)
 	}
 }
 

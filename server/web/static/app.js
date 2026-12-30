@@ -2406,6 +2406,13 @@ document.addEventListener('alpine:init', () => {
             return;
           }
 
+          // Permission request dismissed by the controller (a web message
+          // dismissed its dialog): drop the stale Allow/Deny card.
+          if (data.type === 'permission_cleared') {
+            this.pendingPermission = null;
+            return;
+          }
+
           // Reset both timers on any real event
           this.resetStalenessTimer();
           this.resetHeartbeatTimer();

@@ -66,16 +66,40 @@ const permissionDismissed = "\x00" + string(managed.CauseMessageDismissedPrompt)
 
 // Dismiss clears the session's pending permission when it is still p and
 // ends its long-poll as a harness deny. Reports whether it dismissed p.
+//
+// Whoever removes a pending entry (Dismiss or Respond) sends exactly one
+// value on its ResponseCh, inside the lock. The buffer (size 1) is therefore
+// always empty at that send, and a long-poll whose DeleteIf fails can read
+// the value without blocking.
 func (pm *PermissionManager) Dismiss(sessionID string, p *PendingPermission) bool {
-	if !pm.DeleteIf(sessionID, p) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	if p == nil || pm.pending[sessionID] != p {
 		return false
 	}
-	select {
-	case p.ResponseCh <- permissionDismissed:
-	default: // already answered; that answer wins
-	}
+	delete(pm.pending, sessionID)
+	p.ResponseCh <- permissionDismissed
 	return true
 }
+
+// Respond delivers a user decision to the session's pending permission and
+// clears it. It never blocks: with nothing pending (already answered,
+// dismissed or timed out) it reports false.
+func (pm *PermissionManager) Respond(sessionID, decision string) bool {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	p := pm.pending[sessionID]
+	if p == nil {
+		return false
+	}
+	delete(pm.pending, sessionID)
+	p.ResponseCh <- decision
+	return true
+}
+
+// validPermissionDecisions are the decisions the hook relay understands
+// (see hooksignal's PermissionRequest mapping).
+var validPermissionDecisions = map[string]bool{"allow": true, "allow_always": true, "deny": true}
 
 // permissionTimeout is a var so tests can shorten the long-poll.
 var permissionTimeout = 5 * time.Minute
@@ -113,26 +137,23 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 	})
 	broadcaster.Send(string(eventJSON))
 
-	// Every cleanup is DeleteIf(pending): a stale long-poll must never clear
-	// a newer request for the same session.
+	// The remover of the entry (Respond or Dismiss) sends on ResponseCh;
+	// this long-poll's own cleanups are DeleteIf(pending), so a stale one
+	// never clears a newer request for the same session.
 	select {
 	case decision := <-pending.ResponseCh:
-		s.permissions.DeleteIf(sessionID, pending)
-		w.Header().Set("Content-Type", "application/json")
-		if decision == permissionDismissed {
-			// The controller dismissed the dialog; the harness_interrupt
-			// notice was already recorded by the dismissal.
-			json.NewEncoder(w).Encode(map[string]string{
-				"decision": "deny",
-				"reason":   string(managed.CauseMessageDismissedPrompt),
-				"source":   "harness",
-			})
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]string{"decision": decision, "source": "user"})
+		writePermissionDecision(w, decision)
 	case <-time.After(permissionTimeout):
 		if !s.permissions.DeleteIf(sessionID, pending) {
-			// Dismissed or superseded at the deadline: nothing to time out.
+			// Answered or dismissed at the deadline: the remover already
+			// sent its value, so read it without blocking. Nothing there
+			// means a newer request superseded this one; reply with an
+			// empty body so the hook stays silent.
+			select {
+			case decision := <-pending.ResponseCh:
+				writePermissionDecision(w, decision)
+			default:
+			}
 			return
 		}
 		_ = s.store.UpdateActivityState(sessionID, "working")
@@ -153,6 +174,22 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// writePermissionDecision writes the hook response for a value received on
+// a pending request's ResponseCh: a user decision, or a controller dismissal
+// (whose harness_interrupt notice the dismissal already recorded).
+func writePermissionDecision(w http.ResponseWriter, decision string) {
+	w.Header().Set("Content-Type", "application/json")
+	if decision == permissionDismissed {
+		json.NewEncoder(w).Encode(map[string]string{
+			"decision": "deny",
+			"reason":   string(managed.CauseMessageDismissedPrompt),
+			"source":   "harness",
+		})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]string{"decision": decision, "source": "user"})
+}
+
 func (s *Server) handlePermissionRespond(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
 
@@ -163,18 +200,15 @@ func (s *Server) handlePermissionRespond(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
-	if req.Decision == "" {
-		http.Error(w, "decision is required", http.StatusBadRequest)
+	if !validPermissionDecisions[req.Decision] {
+		http.Error(w, "decision must be allow, allow_always or deny", http.StatusBadRequest)
 		return
 	}
 
-	pending := s.permissions.Get(sessionID)
-	if pending == nil {
+	if !s.permissions.Respond(sessionID, req.Decision) {
 		http.Error(w, "no pending permission request", http.StatusNotFound)
 		return
 	}
-
-	pending.ResponseCh <- req.Decision
 	_ = s.store.UpdateActivityState(sessionID, "working")
 
 	w.Header().Set("Content-Type", "application/json")
