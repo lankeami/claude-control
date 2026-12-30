@@ -344,7 +344,7 @@ func TestShutdownCallbackInsertsSystemMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := mgr.TeardownWithReason(sess.ID, 2*time.Second, "kill"); err != nil {
+	if err := mgr.TeardownWithReason(sess.ID, 2*time.Second, managed.ShutdownReasonKill); err != nil {
 		t.Fatal(err)
 	}
 	<-proc.Done
@@ -353,12 +353,13 @@ func TestShutdownCallbackInsertsSystemMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := shutdownNoticeText(sess.ID, managed.ShutdownReasonKill, nil)
 	for _, m := range msgs {
-		if m.Role == "system" && strings.Contains(m.Content, "kill") && strings.Contains(m.Content, sess.ID) {
+		if m.Role == "system" && m.Content == want {
 			return
 		}
 	}
-	t.Fatalf("no system row naming the kill shutdown; got %+v", msgs)
+	t.Fatalf("no system row %q; got %+v", want, msgs)
 }
 
 // Review round 1 (#421): each handler that tears a session down must pass its
@@ -396,12 +397,13 @@ func TestTeardownHandlersPassReason(t *testing.T) {
 	}
 }
 
-// Review round 1 (#421): clear and delete erase the conversation right after
-// the teardown, so a system row written for them would be wiped (clear sets
-// cleared_at, delete removes the session). They are recorded in the server
-// log only; every other cause still leaves a durable row.
-func TestShutdownCallbackSkipsRowForClearAndDelete(t *testing.T) {
-	for _, reason := range []string{managed.ShutdownReasonClear, managed.ShutdownReasonDelete} {
+// Review rounds 1-2 (#421): clear, delete and resume erase the conversation
+// right after the teardown, so a system row written for them would be wiped
+// (clear sets cleared_at, delete removes the session, resume deletes every
+// message row). They are recorded in the server log only; every other cause
+// still leaves a durable row.
+func TestShutdownCallbackSkipsRowForErasingCauses(t *testing.T) {
+	for _, reason := range []string{managed.ShutdownReasonClear, managed.ShutdownReasonDelete, managed.ShutdownReasonResume} {
 		t.Run(reason, func(t *testing.T) {
 			store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
 			if err != nil {
@@ -448,5 +450,44 @@ func TestShutdownNoticeTextReportsFailure(t *testing.T) {
 	}
 	if !strings.Contains(bad, "failed") || !strings.Contains(bad, "signal refused") || !strings.Contains(bad, "kill") || !strings.Contains(bad, "s1") {
 		t.Errorf("failure text = %q, want reason, error and session", bad)
+	}
+}
+
+// Review round 2 (#421): the resume handler tears a running session down with
+// the resume cause, not a copy-pasted one.
+func TestResumeHandlerPassesResumeReason(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	ts, store, mock := setupMockTestServer(t)
+	cwd := t.TempDir()
+	sess, err := store.CreateManagedSession(cwd, "", 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projDir := filepath.Join(cfg, "projects", claudeProjectDir(cwd))
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const target = "11111111-2222-3333-4444-555555555555"
+	index := `{"version":1,"entries":[{"sessionId":"` + target + `","firstPrompt":"hi"}]}`
+	if err := os.WriteFile(filepath.Join(projDir, "sessions-index.json"), []byte(index), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mock.SetRunning(sess.ID, true)
+
+	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/resume", strings.NewReader(`{"session_id":"`+target+`"}`))
+	req.Header.Set("Authorization", "Bearer test-api-key")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	got := mock.teardownReasons()
+	if len(got) != 1 || got[0] != managed.ShutdownReasonResume {
+		t.Fatalf("teardown reasons = %v, want [%s]", got, managed.ShutdownReasonResume)
 	}
 }
