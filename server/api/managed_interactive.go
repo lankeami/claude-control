@@ -1246,10 +1246,17 @@ func (s *Server) interruptInteractiveWithCause(sessionID string, cause managed.H
 // cause is persisted, broadcast, and delivered to the model with the new
 // prompt's UserPromptSubmit hook. The prompt's own ESC is then a no-op.
 //
-// Once the ESC lands, the dismissed question/permission entry is cleared, so
-// an in-flight question delivery stops at its next re-check (and settles the
-// card with X-Question-Resolved) instead of typing into the new prompt.
+// It holds the per-session question key lock for the whole check, ESC and
+// cleanup, so it can never interleave with a /question-respond delivery: a
+// delivery already typing finishes first (the question is then resolved and
+// nothing is dismissed), and one that starts afterwards finds the question
+// gone. Once the ESC lands, the dismissed question/permission entry is
+// cleared, so no stale card or permission long-poll outlives the dialog.
 func (s *Server) labelDismissedToolCall(sessionID string) {
+	mu := s.questionKeyLock(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+
 	var question *PendingQuestion
 	var permission *PendingPermission
 	if s.pendingQuestions != nil {
