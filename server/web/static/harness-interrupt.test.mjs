@@ -61,6 +61,14 @@ test('rebuilds the notice from a persisted harness_interrupt row', () => {
     'Interrupted by controller: unknown cause');
 });
 
+test('reads the cause from a structured JSON harness_interrupt row', () => {
+  const content = JSON.stringify({ cause: 'stop_button', message: 'Interrupted by the claude-controller harness: reworded prose' });
+  const msg = harnessInterruptFromHistory({ role: 'harness_interrupt', content, created_at: '2026-12-29T02:00:00Z' });
+  assert.equal(msg.cause, 'stop_button');
+  assert.equal(msg.content, 'Interrupted by controller: stop button');
+  assert.equal(msg.detail, 'Interrupted by the claude-controller harness: reworded prose');
+});
+
 test('index.html loads the module and renders a distinct notice; app.js wires SSE and history', () => {
   const html = readFileSync(join(dir, 'index.html'), 'utf8');
   assert.match(html, /<script type="module" src="\/harness-interrupt\.js"><\/script>/);

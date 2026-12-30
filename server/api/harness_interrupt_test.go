@@ -122,6 +122,14 @@ func TestHarnessInterruptEvent(t *testing.T) {
 			if !strings.Contains(persisted[0].Content, tc.cause) {
 				t.Errorf("harness_interrupt content = %q, want it to contain cause %q", persisted[0].Content, tc.cause)
 			}
+			// Structured content, so the web UI never parses Go prose for the cause.
+			var stored struct {
+				Cause   string `json:"cause"`
+				Message string `json:"message"`
+			}
+			if err := json.Unmarshal([]byte(persisted[0].Content), &stored); err != nil || stored.Cause != tc.cause || stored.Message == "" {
+				t.Errorf("harness_interrupt content = %q, want JSON {cause:%q, message:...} (err %v)", persisted[0].Content, tc.cause, err)
+			}
 
 			mock.SignalStop(sess.ID)
 		})
