@@ -70,7 +70,7 @@ func TestManagerTeardown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = m.Teardown("sess-1", 2*time.Second)
+	err = m.TeardownWithReason("sess-1", 2*time.Second, ShutdownReasonKill)
 	if err != nil {
 		t.Fatalf("teardown failed: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestManagerSpawnShellBlocksConcurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Teardown("sess-concurrent", 2*time.Second)
+	defer m.TeardownWithReason("sess-concurrent", 2*time.Second, ShutdownReasonKill)
 
 	_, err = m.SpawnShell("sess-concurrent", ShellOpts{
 		Command: "echo blocked",
@@ -167,7 +167,7 @@ func TestSpawnExposesStdin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Teardown("stdin-test", 2*time.Second)
+	defer m.TeardownWithReason("stdin-test", 2*time.Second, ShutdownReasonKill)
 
 	if proc.Stdin == nil {
 		t.Fatal("proc.Stdin should not be nil")
@@ -207,7 +207,7 @@ func TestEnsureProcessSpawnsAndReuses(t *testing.T) {
 		t.Error("EnsureProcess should return the same process on second call")
 	}
 
-	m.Teardown("reuse-test", 2*time.Second)
+	m.TeardownWithReason("reuse-test", 2*time.Second, ShutdownReasonKill)
 }
 
 func TestSendTurn(t *testing.T) {
@@ -235,7 +235,7 @@ func TestSendTurn(t *testing.T) {
 		t.Errorf("got %q, want %q", got, msg)
 	}
 
-	m.Teardown("send-turn-test", 2*time.Second)
+	m.TeardownWithReason("send-turn-test", 2*time.Second, ShutdownReasonKill)
 }
 
 func TestIdleTimeoutReapsProcess(t *testing.T) {
@@ -382,7 +382,7 @@ func TestReapIdleSkipsSessionWithRecentBackgroundActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Teardown("bg-active", 2*time.Second)
+	defer m.TeardownWithReason("bg-active", 2*time.Second, ShutdownReasonKill)
 
 	// Turn-idle clock says this session is long past the timeout...
 	m.mu.Lock()
@@ -545,5 +545,84 @@ func TestIdleTimeoutConfigZeroDefaultsTo30(t *testing.T) {
 	m := NewManager(Config{})
 	if got := m.IdleTimeout(); got != 30*time.Minute {
 		t.Errorf("IdleTimeout()=%v, want 30m", got)
+	}
+}
+
+// Issue #416: a CLI-internal turn (task-notification wakeup, background
+// workflow completion, Monitor event) only grows the session's own transcript
+// <projDir>/<uuid>.jsonl, which sits beside the per-session directory. The
+// probe must count it as activity so the reaper never kills a session whose
+// transcript is still growing.
+func TestLatestBackgroundActivityCountsMainTranscript(t *testing.T) {
+	proj := t.TempDir()
+	sessionDir := filepath.Join(proj, "abc-uuid")
+	transcript := sessionDir + ".jsonl"
+	if err := os.WriteFile(transcript, []byte("{}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	recent := time.Now().Add(-30 * time.Second)
+	if err := os.Chtimes(transcript, recent, recent); err != nil {
+		t.Fatal(err)
+	}
+	got := LatestBackgroundActivity(sessionDir)
+	if got.IsZero() {
+		t.Fatal("main transcript growth not counted as activity")
+	}
+	if diff := got.Sub(recent); diff < -2*time.Second || diff > 2*time.Second {
+		t.Errorf("got %v, want ~%v", got, recent)
+	}
+}
+
+// Review round 2 (#421): when the session directory holds older subagent and
+// task files, a newer main transcript wins.
+func TestLatestBackgroundActivityNewestTranscriptWins(t *testing.T) {
+	proj := t.TempDir()
+	sessionDir := filepath.Join(proj, "abc-uuid")
+	sub := filepath.Join(sessionDir, "subagents", "agent-1.jsonl")
+	task := filepath.Join(sessionDir, "tasks", "t1.output")
+	transcript := sessionDir + ".jsonl"
+	old := time.Now().Add(-10 * time.Minute)
+	recent := time.Now().Add(-30 * time.Second)
+	for _, f := range []struct {
+		path string
+		mt   time.Time
+	}{{sub, old}, {task, old}, {transcript, recent}} {
+		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f.path, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f.path, f.mt, f.mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := LatestBackgroundActivity(sessionDir)
+	if diff := got.Sub(recent); diff < -2*time.Second || diff > 2*time.Second {
+		t.Errorf("got %v, want the transcript mtime ~%v", got, recent)
+	}
+}
+
+// Review round 2 (#421): end to end, ReapIdle must skip a turn-idle session
+// whose main transcript is still growing (the #416 bug).
+func TestReapIdleSkipsSessionWithGrowingTranscript(t *testing.T) {
+	m := newTestManager("cat")
+	if _, err := m.EnsureInteractive("s-growing", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive("s-growing", time.Second) })
+	sessionDir := filepath.Join(t.TempDir(), "uuid")
+	m.SetBackgroundActivityFn(func(string) time.Time { return LatestBackgroundActivity(sessionDir) })
+	var reaps int
+	m.SetReapCallback(func(string, time.Duration) { reaps++ })
+
+	time.Sleep(30 * time.Millisecond)
+	// The transcript grows after the last controller-visible turn.
+	if err := os.WriteFile(sessionDir+".jsonl", []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.ReapIdle(20 * time.Millisecond)
+	if reaps != 0 || !m.IsInteractiveRunning("s-growing") {
+		t.Fatalf("reaped a session whose transcript is still growing (reaps=%d)", reaps)
 	}
 }

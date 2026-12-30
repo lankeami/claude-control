@@ -16,7 +16,7 @@ type SessionManager interface {
 	GetBroadcaster(sessionID string) *managed.Broadcaster
 	GracefulShutdown(sessionID string, timeout time.Duration) error
 	RunCompact(sessionID string, resumeID string, cwd string, timeout time.Duration) error
-	Teardown(sessionID string, timeout time.Duration) error
+	TeardownWithReason(sessionID string, timeout time.Duration, reason string) error
 	SpawnShell(sessionID string, opts managed.ShellOpts) (*managed.Process, error)
 	Config() managed.Config
 	UpdateConfig(cfg managed.Config)

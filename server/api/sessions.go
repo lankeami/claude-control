@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jaychinthrajah/claude-controller/server/db"
+	"github.com/jaychinthrajah/claude-controller/server/managed"
 )
 
 type registerRequest struct {
@@ -125,7 +126,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 
 	// Teardown managed process if running
 	if s.manager != nil {
-		s.manager.Teardown(id, 5*time.Second)
+		s.manager.TeardownWithReason(id, 5*time.Second, managed.ShutdownReasonDelete)
 	}
 	s.questionKeyLocks.Delete(id)
 	if err := s.store.DeleteSession(id); err != nil {

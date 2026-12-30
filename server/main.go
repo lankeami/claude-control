@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -26,11 +27,31 @@ import (
 	"github.com/jaychinthrajah/claude-controller/server/db"
 	"github.com/jaychinthrajah/claude-controller/server/hooksignal"
 	"github.com/jaychinthrajah/claude-controller/server/instance"
+	"github.com/jaychinthrajah/claude-controller/server/logfile"
 	"github.com/jaychinthrajah/claude-controller/server/managed"
 	"github.com/jaychinthrajah/claude-controller/server/mcp"
 	"github.com/jaychinthrajah/claude-controller/server/scheduler"
 	"github.com/jaychinthrajah/claude-controller/server/tunnel"
 )
+
+// Server log file location (relative to the instance config dir) and
+// rotation limits (issue #416).
+const (
+	serverLogRelPath    = "logs/server.log"
+	serverLogMaxBytes   = 10 << 20 // rotate at 10 MiB
+	serverLogMaxBackups = 5
+)
+
+// setupLogFile opens the rotating server log under cfgDir and returns a
+// writer that sends log output to both stderr and that file, plus a func that
+// closes the file (issue #416).
+func setupLogFile(cfgDir string) (io.Writer, func(), error) {
+	lw, err := logfile.New(filepath.Join(cfgDir, serverLogRelPath), serverLogMaxBytes, serverLogMaxBackups)
+	if err != nil {
+		return nil, nil, err
+	}
+	return io.MultiWriter(os.Stderr, lw), func() { _ = lw.Close() }, nil
+}
 
 func main() {
 	if len(os.Args) >= 2 && os.Args[1] == "mcp-bridge" {
@@ -107,6 +128,17 @@ func main() {
 			}
 			*port = findAvailablePort(preferred)
 		}
+	}
+
+	// Mirror server logs to a rotating file so shutdowns and reaps can be
+	// explained after the launching terminal is gone (issue #416).
+	if cfgDir, err := instance.ConfigDir(*instanceName); err != nil {
+		log.Printf("Warning: no log file (config dir: %v)", err)
+	} else if w, closeLog, err := setupLogFile(cfgDir); err != nil {
+		log.Printf("Warning: failed to open log file: %v", err)
+	} else {
+		defer closeLog()
+		log.SetOutput(w)
 	}
 
 	if *dbPath == "" {

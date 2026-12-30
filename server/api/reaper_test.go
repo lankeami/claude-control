@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -318,5 +319,175 @@ func TestReapBroadcastsEvenWhenStoreWritesFail(t *testing.T) {
 		case <-deadline:
 			t.Fatal("reap event not broadcast after store write failures")
 		}
+	}
+}
+
+// Issue #416: a controller-initiated shutdown other than a reap whose
+// conversation survives it (kill, server shutdown) must leave a durable row
+// naming the cause.
+func TestShutdownCallbackInsertsSystemMessage(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	sess, err := store.CreateManagedSession(t.TempDir(), "", 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := managed.NewManager(managed.Config{ClaudeBin: "cat"})
+	WireReaper(mgr, store)
+
+	proc, err := mgr.EnsureProcess(sess.ID, managed.SpawnOpts{CWD: "/tmp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.TeardownWithReason(sess.ID, 2*time.Second, managed.ShutdownReasonKill); err != nil {
+		t.Fatal(err)
+	}
+	<-proc.Done
+
+	msgs, err := store.ListMessages(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := shutdownNoticeText(sess.ID, managed.ShutdownReasonKill, nil)
+	for _, m := range msgs {
+		if m.Role == "system" && m.Content == want {
+			return
+		}
+	}
+	t.Fatalf("no system row %q; got %+v", want, msgs)
+}
+
+// Review round 1 (#421): each handler that tears a session down must pass its
+// own cause, so the log line and system row name the real reason.
+func TestTeardownHandlersPassReason(t *testing.T) {
+	cases := []struct {
+		method, path, want string
+	}{
+		{"POST", "/kill", managed.ShutdownReasonKill},
+		{"POST", "/clear", managed.ShutdownReasonClear},
+		{"DELETE", "", managed.ShutdownReasonDelete},
+	}
+	for _, tc := range cases {
+		t.Run(tc.want, func(t *testing.T) {
+			ts, store, mock := setupMockTestServer(t)
+			sess, err := store.CreateManagedSession(t.TempDir(), "", 0, 0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req, _ := http.NewRequest(tc.method, ts.URL+"/api/sessions/"+sess.ID+tc.path, nil)
+			req.Header.Set("Authorization", "Bearer test-api-key")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode >= 300 {
+				t.Fatalf("status=%d", resp.StatusCode)
+			}
+			got := mock.teardownReasons()
+			if len(got) != 1 || got[0] != tc.want {
+				t.Fatalf("teardown reasons = %v, want [%s]", got, tc.want)
+			}
+		})
+	}
+}
+
+// Review rounds 1-2 (#421): clear, delete and resume erase the conversation
+// right after the teardown, so a system row written for them would be wiped
+// (clear sets cleared_at, delete removes the session, resume deletes every
+// message row). They are recorded in the server log only; every other cause
+// still leaves a durable row.
+func TestShutdownCallbackSkipsRowForErasingCauses(t *testing.T) {
+	for _, reason := range []string{managed.ShutdownReasonClear, managed.ShutdownReasonDelete, managed.ShutdownReasonResume} {
+		t.Run(reason, func(t *testing.T) {
+			store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			sess, err := store.CreateManagedSession(t.TempDir(), "", 0, 0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mgr := managed.NewManager(managed.Config{ClaudeBin: "cat"})
+			WireReaper(mgr, store)
+			proc, err := mgr.EnsureProcess(sess.ID, managed.SpawnOpts{CWD: "/tmp"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := mgr.TeardownWithReason(sess.ID, 2*time.Second, reason); err != nil {
+				t.Fatal(err)
+			}
+			<-proc.Done
+			msgs, err := store.ListMessages(sess.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range msgs {
+				if m.Role == "system" && strings.Contains(m.Content, "stopped by the controller") {
+					t.Fatalf("%s teardown wrote a row that is erased right after: %q", reason, m.Content)
+				}
+			}
+		})
+	}
+}
+
+// Review round 1 (#421): a failed teardown records that the stop failed
+// instead of claiming the process stopped.
+func TestShutdownNoticeTextReportsFailure(t *testing.T) {
+	ok := shutdownNoticeText("s1", managed.ShutdownReasonKill, nil)
+	if !strings.Contains(ok, "stopped by the controller") || !strings.Contains(ok, "kill") {
+		t.Errorf("success text = %q", ok)
+	}
+	bad := shutdownNoticeText("s1", managed.ShutdownReasonKill, fmt.Errorf("signal refused"))
+	if strings.Contains(bad, "stopped by the controller") {
+		t.Errorf("failure text %q claims the process stopped", bad)
+	}
+	if !strings.Contains(bad, "failed") || !strings.Contains(bad, "signal refused") || !strings.Contains(bad, "kill") || !strings.Contains(bad, "s1") {
+		t.Errorf("failure text = %q, want reason, error and session", bad)
+	}
+}
+
+// Review round 2 (#421): the resume handler tears a running session down with
+// the resume cause, not a copy-pasted one.
+func TestResumeHandlerPassesResumeReason(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	ts, store, mock := setupMockTestServer(t)
+	cwd := t.TempDir()
+	sess, err := store.CreateManagedSession(cwd, "", 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projDir := filepath.Join(cfg, "projects", claudeProjectDir(cwd))
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const target = "11111111-2222-3333-4444-555555555555"
+	index := `{"version":1,"entries":[{"sessionId":"` + target + `","firstPrompt":"hi"}]}`
+	if err := os.WriteFile(filepath.Join(projDir, "sessions-index.json"), []byte(index), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mock.SetRunning(sess.ID, true)
+
+	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/resume", strings.NewReader(`{"session_id":"`+target+`"}`))
+	req.Header.Set("Authorization", "Bearer test-api-key")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		t.Fatalf("status=%d", resp.StatusCode)
+	}
+	got := mock.teardownReasons()
+	if len(got) != 1 || got[0] != managed.ShutdownReasonResume {
+		t.Fatalf("teardown reasons = %v, want [%s]", got, managed.ShutdownReasonResume)
 	}
 }

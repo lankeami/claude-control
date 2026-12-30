@@ -578,3 +578,61 @@ func TestCodexAdapter_MakeResultEventNoUsage(t *testing.T) {
 		t.Error("expected no usage field when tokens are 0")
 	}
 }
+
+// doneOnClose closes done when the codex client closes its writer, standing
+// in for the app-server process exiting on stdin EOF.
+type doneOnClose struct{ done chan struct{} }
+
+func (d doneOnClose) Write(p []byte) (int, error) { return len(p), nil }
+func (d doneOnClose) Close() error                { close(d.done); return nil }
+
+// installFakeCodex registers a codex proc for sessionID that exits as soon as
+// it is closed.
+func installFakeCodex(t *testing.T, m *Manager, sessionID string) {
+	t.Helper()
+	pr, pw := io.Pipe()
+	t.Cleanup(func() { pw.Close() })
+	done := make(chan struct{})
+	proc := NewCodexProc(pr, doneOnClose{done}, done, CodexOpts{})
+	m.mu.Lock()
+	m.cprocs[sessionID] = proc
+	m.mu.Unlock()
+}
+
+// Review round 2 (#421): a running codex session reports its teardown exactly
+// once with the caller's cause.
+func TestTeardownWithReasonReportsCodexShutdown(t *testing.T) {
+	m := newTestManager("cat")
+	installFakeCodex(t, m, "cx")
+	type call struct{ id, reason string }
+	var got []call
+	m.SetShutdownCallback(func(id, reason string, err error) {
+		if err != nil {
+			t.Errorf("unexpected shutdown error: %v", err)
+		}
+		got = append(got, call{id, reason})
+	})
+	if err := m.TeardownWithReason("cx", time.Second, ShutdownReasonKill); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != (call{"cx", ShutdownReasonKill}) {
+		t.Fatalf("shutdown reports = %v, want [{cx %s}]", got, ShutdownReasonKill)
+	}
+}
+
+// Review round 2 (#421): ShutdownAll reports a codex session once with the
+// server-shutdown cause.
+func TestShutdownAllReportsCodexSession(t *testing.T) {
+	m := newTestManager("cat")
+	installFakeCodex(t, m, "cx-all")
+	var calls []string
+	m.SetShutdownCallback(func(id, reason string, err error) {
+		if id == "cx-all" {
+			calls = append(calls, reason)
+		}
+	})
+	m.ShutdownAll(time.Second)
+	if len(calls) != 1 || calls[0] != ShutdownReasonServer {
+		t.Fatalf("codex shutdown reports = %v, want [%s]", calls, ShutdownReasonServer)
+	}
+}

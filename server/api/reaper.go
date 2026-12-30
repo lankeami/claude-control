@@ -58,6 +58,31 @@ func WireReaper(mgr *managed.Manager, store *db.Store) {
 		}
 		mgr.GetBroadcaster(sessionID).Send(string(evt))
 	})
+
+	// Every other controller-initiated shutdown is logged by the Manager
+	// with its cause (issue #416). Kill and server shutdown also leave a
+	// durable row. Clear, delete and resume do not: the handler erases the
+	// conversation right after the teardown (clear sets cleared_at, delete
+	// removes the session, resume deletes every message row), so those
+	// causes survive only in the server log.
+	mgr.SetShutdownCallback(func(sessionID, reason string, shutdownErr error) {
+		switch reason {
+		case managed.ShutdownReasonClear, managed.ShutdownReasonDelete, managed.ShutdownReasonResume:
+			return
+		}
+		if _, err := store.CreateMessage(sessionID, "system", shutdownNoticeText(sessionID, reason, shutdownErr), 0); err != nil {
+			log.Printf("failed to record shutdown (%s) for session %s: %v", reason, sessionID, err)
+		}
+	})
+}
+
+// shutdownNoticeText is the system row recorded for a non-reap shutdown. A
+// failed shutdown says so instead of claiming the process stopped.
+func shutdownNoticeText(sessionID, reason string, shutdownErr error) string {
+	if shutdownErr != nil {
+		return fmt.Sprintf("Controller attempted to stop the session process but it failed (reason: %s): %v (session %s)", reason, shutdownErr, sessionID)
+	}
+	return fmt.Sprintf("Session process stopped by the controller (reason: %s) (session %s)", reason, sessionID)
 }
 
 // reapNoticeText is the user-facing reap message, persisted as the session's

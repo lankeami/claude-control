@@ -1429,7 +1429,7 @@ func TestTeardownClearsPendingHarnessCause(t *testing.T) {
 	if err := m.InterruptInteractiveWithCause("s-td", CauseTurnLimit); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Teardown("s-td", time.Second); err != nil {
+	if err := m.TeardownWithReason("s-td", time.Second, ShutdownReasonKill); err != nil {
 		t.Fatal(err)
 	}
 	if cause, ok := m.PendingHarnessInterrupt("s-td"); ok {
@@ -1661,5 +1661,163 @@ func TestWorkflowCancelDescriptionReadsAsUserStop(t *testing.T) {
 	}
 	if strings.Contains(d, "a workflow cancelled") {
 		t.Errorf("workflow_cancel description = %q reads as automatic", d)
+	}
+}
+
+// Issue #416: every controller-initiated shutdown reports its cause so the
+// API layer can record a DB row; nothing shuts a session down silently.
+func TestTeardownWithReasonReportsShutdown(t *testing.T) {
+	m := newTestManager("cat")
+	type call struct{ id, reason string }
+	var got []call
+	m.SetShutdownCallback(func(id, reason string, err error) {
+		if err != nil {
+			t.Errorf("unexpected shutdown error: %v", err)
+		}
+		got = append(got, call{id, reason})
+	})
+
+	// Nothing running: no shutdown, no report.
+	if err := m.TeardownWithReason("none", time.Second, "kill"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("teardown of idle session reported %v", got)
+	}
+
+	if _, err := m.EnsureInteractive("s-kill", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.TeardownWithReason("s-kill", time.Second, "kill"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != (call{"s-kill", "kill"}) {
+		t.Fatalf("shutdown reports = %v, want [{s-kill kill}]", got)
+	}
+}
+
+func TestShutdownAllReportsServerShutdown(t *testing.T) {
+	m := newTestManager("cat")
+	var mu sync.Mutex
+	reasons := map[string]string{}
+	m.SetShutdownCallback(func(id, reason string, _ error) {
+		mu.Lock()
+		reasons[id] = reason
+		mu.Unlock()
+	})
+	if _, err := m.EnsureInteractive("s-all", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	m.ShutdownAll(time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	if reasons["s-all"] != ShutdownReasonServer {
+		t.Fatalf("ShutdownAll reason = %q, want %q", reasons["s-all"], ShutdownReasonServer)
+	}
+}
+
+// Review round 1 (#421): a teardown that fails must not be reported as a
+// clean stop; the callback receives the error so the row can say so.
+func TestTeardownWithReasonReportsFailure(t *testing.T) {
+	m := newTestManager("cat")
+	if _, err := m.EnsureProcess("s-fail", SpawnOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	orig := interruptProcessFn
+	interruptProcessFn = func(*os.Process) error { return fmt.Errorf("signal refused") }
+	t.Cleanup(func() {
+		interruptProcessFn = orig
+		_ = m.GracefulShutdown("s-fail", time.Second)
+	})
+
+	var calls int
+	var gotErr error
+	m.SetShutdownCallback(func(id, reason string, err error) {
+		calls++
+		gotErr = err
+	})
+	if err := m.TeardownWithReason("s-fail", time.Second, ShutdownReasonKill); err == nil {
+		t.Fatal("TeardownWithReason returned nil for a failed interrupt")
+	}
+	if calls != 1 {
+		t.Fatalf("callback calls = %d, want 1", calls)
+	}
+	if gotErr == nil || !strings.Contains(gotErr.Error(), "signal refused") {
+		t.Fatalf("callback err = %v, want the interrupt failure", gotErr)
+	}
+}
+
+// Review round 1 (#421): a session with both an interactive and a print
+// process reports its teardown exactly once.
+func TestTeardownWithReasonMixedBackendsReportsOnce(t *testing.T) {
+	m := newTestManager("cat")
+	if _, err := m.EnsureInteractive("s-mix", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.EnsureProcess("s-mix", SpawnOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	m.SetShutdownCallback(func(id, reason string, err error) {
+		calls++
+		if err != nil {
+			t.Errorf("unexpected shutdown error: %v", err)
+		}
+	})
+	if err := m.TeardownWithReason("s-mix", 2*time.Second, ShutdownReasonKill); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("callback calls = %d, want exactly 1", calls)
+	}
+}
+
+// Review round 1 (#421): ShutdownAll reports each stopped session exactly
+// once across print-backend and interactive processes, including a session
+// present in both lists.
+func TestShutdownAllReportsPrintAndMixedSessionsOnce(t *testing.T) {
+	m := newTestManager("cat")
+	if _, err := m.EnsureProcess("p-only", SpawnOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.EnsureInteractive("both", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.EnsureProcess("both", SpawnOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	counts := map[string]int{}
+	m.SetShutdownCallback(func(id, reason string, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if reason != ShutdownReasonServer {
+			t.Errorf("reason = %q, want %q", reason, ShutdownReasonServer)
+		}
+		counts[id]++
+	})
+	m.ShutdownAll(2 * time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	if counts["p-only"] != 1 || counts["both"] != 1 || len(counts) != 2 {
+		t.Fatalf("shutdown reports = %v, want exactly one each for p-only and both", counts)
+	}
+}
+
+// Review round 1 (#421): an idle reap is reported through onReap only; it
+// must never also fire the shutdown callback (that would write two rows).
+func TestReapIdleInteractiveDoesNotFireShutdownCallback(t *testing.T) {
+	m := newTestManager(writeScript(t, slowExitScript(filepath.Join(t.TempDir(), "exit-seen"))))
+	if _, err := m.EnsureInteractive("s-reap-only", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive("s-reap-only", time.Second) })
+	var reaps, shutdowns int
+	m.SetReapCallback(func(string, time.Duration) { reaps++ })
+	m.SetShutdownCallback(func(string, string, error) { shutdowns++ })
+	time.Sleep(20 * time.Millisecond)
+	m.ReapIdle(10 * time.Millisecond)
+	if reaps != 1 || shutdowns != 0 {
+		t.Fatalf("reaps=%d shutdowns=%d, want 1 and 0", reaps, shutdowns)
 	}
 }
