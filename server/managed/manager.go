@@ -343,9 +343,8 @@ func (m *Manager) ReapIdle(maxIdle time.Duration) {
 				reaped = true
 			}
 		case kindInteractive:
-			if m.IsInteractiveRunning(c.id) {
-				log.Printf("reaping idle interactive process for session %s (idle %s)", c.id, c.idle.Round(time.Second))
-				m.ShutdownInteractive(c.id, 10*time.Second)
+			if m.reapInteractiveIfIdle(c.id, maxIdle) {
+				log.Printf("reaped idle interactive process for session %s (idle %s)", c.id, c.idle.Round(time.Second))
 				reaped = true
 			}
 		case kindCodex:

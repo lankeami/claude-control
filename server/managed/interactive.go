@@ -1016,8 +1016,42 @@ func (m *Manager) SetTranscript(sessionID, path string) {
 // ShutdownInteractive ends the interactive session gracefully by typing
 // /exit, then kills the process if it doesn't exit within timeout.
 // No-op if no interactive process is running.
+//
+// The per-session lock is held from the /exit keystroke until the process has
+// exited and its iprocs entry is gone (issue #390), so a concurrent
+// EnsureInteractive waits and spawns a fresh process instead of being handed
+// the dying one.
 func (m *Manager) ShutdownInteractive(sessionID string, timeout time.Duration) error {
-	proc := m.getInteractive(sessionID)
+	mu := m.sessionMutex(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	return m.shutdownInteractiveLocked(m.getInteractive(sessionID), timeout)
+}
+
+// reapInteractiveIfIdle shuts the session's interactive process down only if
+// it is still idle past maxIdle once the per-session lock is held, so a
+// message that touched the session after ReapIdle picked it as a candidate is
+// not lost to a stale reap (issue #390). Reports whether it reaped.
+func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration) bool {
+	mu := m.sessionMutex(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	m.mu.Lock()
+	proc := m.iprocs[sessionID]
+	stillIdle := proc != nil && time.Since(proc.LastActivity) > maxIdle
+	m.mu.Unlock()
+	if !stillIdle {
+		return false
+	}
+	_ = m.shutdownInteractiveLocked(proc, 10*time.Second)
+	return true
+}
+
+// shutdownInteractiveLocked types /exit and waits for proc to exit, killing
+// it after timeout. The caller holds the per-session lock. On return the
+// process has exited and its iprocs entry has been removed (the Wait
+// goroutine deletes it before closing Done).
+func (m *Manager) shutdownInteractiveLocked(proc *InteractiveProc, timeout time.Duration) error {
 	if proc == nil {
 		return nil
 	}

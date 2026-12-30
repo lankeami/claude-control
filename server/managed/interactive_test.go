@@ -1178,3 +1178,74 @@ func TestPreTrustDirectoryUsesClaudeEnvConfigDir(t *testing.T) {
 		t.Fatalf("expected fallback write to env config dir: %v", err)
 	}
 }
+
+// slowExitScript is a fake interactive CLI that lingers briefly after /exit,
+// modelling the real CLI's shutdown window.
+const slowExitScript = `while IFS= read -r line; do
+  case "$line" in *"/exit"*) sleep 0.4; exit 0;; esac
+done
+`
+
+// Issue #390: a message that arrives while the reaper is shutting a session
+// down must not be handed the dying process — EnsureInteractive has to wait
+// for the shutdown to finish and spawn a fresh one.
+func TestEnsureInteractiveDuringShutdownSpawnsFreshProcess(t *testing.T) {
+	m := newTestManager(writeScript(t, slowExitScript))
+	old, err := m.EnsureInteractive("s390a", InteractiveOpts{CWD: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive("s390a", time.Second) })
+
+	shutdownDone := make(chan struct{})
+	go func() {
+		_ = m.ShutdownInteractive("s390a", 5*time.Second)
+		close(shutdownDone)
+	}()
+	time.Sleep(150 * time.Millisecond) // /exit typed, process still exiting
+
+	proc, err := m.EnsureInteractive("s390a", InteractiveOpts{CWD: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proc == old {
+		t.Fatal("EnsureInteractive returned the process being shut down")
+	}
+	<-shutdownDone
+	select {
+	case <-proc.Done:
+		t.Fatal("respawned process exited")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if !m.IsInteractiveRunning("s390a") {
+		t.Fatal("respawned process not registered")
+	}
+}
+
+// Issue #390: ReapIdle must re-check idleness under the session lock so a
+// message that touches the session after candidate selection is not lost to
+// a stale reap.
+func TestReapIdleSkipsInteractiveTouchedAfterSelection(t *testing.T) {
+	m := newTestManager(writeScript(t, slowExitScript))
+	if _, err := m.EnsureInteractive("s390b", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive("s390b", time.Second) })
+
+	m.SetBackgroundActivityFn(func(id string) time.Time {
+		m.TouchInteractive(id) // a message lands between selection and reap
+		return time.Time{}
+	})
+	reaped := false
+	m.SetReapCallback(func(string, time.Duration) { reaped = true })
+
+	time.Sleep(20 * time.Millisecond)
+	m.ReapIdle(10 * time.Millisecond)
+
+	if reaped {
+		t.Fatal("reap callback fired for a session touched after selection")
+	}
+	if !m.IsInteractiveRunning("s390b") {
+		t.Fatal("session touched after selection was reaped")
+	}
+}
