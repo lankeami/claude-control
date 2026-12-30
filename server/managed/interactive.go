@@ -957,16 +957,13 @@ const (
 	CauseTurnLimit         HarnessCause = "turn_limit"
 	CauseStopButton        HarnessCause = "stop_button"
 	CausePermissionTimeout HarnessCause = "permission_timeout"
-	CauseSessionReaped     HarnessCause = "session_reaped"
-	CauseSessionExit       HarnessCause = "session_exit"
 	CauseWorkflowCancel    HarnessCause = "workflow_cancel"
 )
 
 // Valid reports whether c is one of the known harness causes.
 func (c HarnessCause) Valid() bool {
 	switch c {
-	case CauseTurnLimit, CauseStopButton, CausePermissionTimeout,
-		CauseSessionReaped, CauseSessionExit, CauseWorkflowCancel:
+	case CauseTurnLimit, CauseStopButton, CausePermissionTimeout, CauseWorkflowCancel:
 		return true
 	}
 	return false
@@ -988,10 +985,6 @@ func (c HarnessCause) Description() string {
 		return "the stop button was pressed in the controller app"
 	case CausePermissionTimeout:
 		return "a relayed permission request timed out with no answer"
-	case CauseSessionReaped:
-		return "the idle session process was reaped"
-	case CauseSessionExit:
-		return "the session process was shut down"
 	case CauseWorkflowCancel:
 		return "a workflow cancelled this agent"
 	}
@@ -1165,7 +1158,7 @@ func (m *Manager) ShutdownInteractive(sessionID string, timeout time.Duration) e
 	mu := m.sessionMutex(sessionID)
 	mu.Lock()
 	defer mu.Unlock()
-	return m.shutdownInteractiveLocked(sessionID, m.getInteractive(sessionID), timeout, CauseSessionExit)
+	return m.shutdownInteractiveLocked(m.getInteractive(sessionID), timeout)
 }
 
 // reapInteractiveIfIdle shuts the session's interactive process down only if
@@ -1186,7 +1179,7 @@ func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration,
 	if !stillIdle {
 		return false
 	}
-	_ = m.shutdownInteractiveLocked(sessionID, proc, 10*time.Second, CauseSessionReaped)
+	_ = m.shutdownInteractiveLocked(proc, 10*time.Second)
 	if onReap != nil {
 		onReap()
 	}
@@ -1196,15 +1189,15 @@ func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration,
 // shutdownInteractiveLocked types /exit and waits for proc to exit, killing
 // it after timeout. The caller holds the per-session lock. On return the
 // process has exited and its iprocs entry has been removed (the Wait
-// goroutine deletes it before closing Done). The clearing ESC can hit an
-// in-flight tool call, so it is recorded as a harness interrupt with cause.
-func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveProc, timeout time.Duration, cause HarnessCause) error {
+// goroutine deletes it before closing Done). The clearing ESC is not recorded
+// as a harness interrupt: the reaper only shuts down idle processes, and the
+// Teardown callers (kill, clear, resume, delete) end the conversation or are
+// the user's own action, so there is no in-flight tool call to relabel.
+func (m *Manager) shutdownInteractiveLocked(proc *InteractiveProc, timeout time.Duration) error {
 	if proc == nil {
 		return nil
 	}
-	if _, err := proc.PTY.Write([]byte("\x1b")); err == nil { // clear any in-progress turn or input
-		m.recordHarnessInterrupt(sessionID, cause)
-	}
+	proc.PTY.Write([]byte("\x1b")) // clear any in-progress turn or input
 	time.Sleep(50 * time.Millisecond)
 	proc.PTY.Write([]byte("/exit\r"))
 

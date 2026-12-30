@@ -457,6 +457,12 @@ func (m *Manager) SpawnShell(sessionID string, opts ShellOpts) (*Process, error)
 }
 
 func (m *Manager) Teardown(sessionID string, timeout time.Duration) error {
+	// Teardown ends the session's conversation (kill, clear, resume,
+	// delete): drop any pending harness cause so it never labels a later
+	// prompt or lingers in the map.
+	m.mu.Lock()
+	delete(m.harnessInterrupts, sessionID)
+	m.mu.Unlock()
 	if m.IsInteractiveRunning(sessionID) {
 		if err := m.ShutdownInteractive(sessionID, timeout); err != nil {
 			return err

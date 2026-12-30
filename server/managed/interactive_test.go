@@ -1383,8 +1383,6 @@ func TestHarnessCauseValues(t *testing.T) {
 		CauseTurnLimit:         "turn_limit",
 		CauseStopButton:        "stop_button",
 		CausePermissionTimeout: "permission_timeout",
-		CauseSessionReaped:     "session_reaped",
-		CauseSessionExit:       "session_exit",
 		CauseWorkflowCancel:    "workflow_cancel",
 	}
 	for c, s := range want {

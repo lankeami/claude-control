@@ -11,8 +11,6 @@ const CAUSE_LABELS = {
   turn_limit: 'turn limit reached',
   stop_button: 'stop button',
   permission_timeout: 'permission request timed out',
-  session_reaped: 'idle session reaped',
-  session_exit: 'session shut down',
   workflow_cancel: 'workflow cancelled',
 };
 
