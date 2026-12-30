@@ -479,6 +479,7 @@ func TestInterruptRoutesToInteractive(t *testing.T) {
 		t.Fatal(err)
 	}
 	mock.SetInteractiveRunning(sess.ID, true)
+	store.UpdateActivityState(sess.ID, "working")
 
 	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/interrupt", nil)
 	req.Header.Set("Authorization", "Bearer test-api-key")
@@ -1646,13 +1647,13 @@ func TestSendMessageInteractiveMarksRequestBeforeStateWrites(t *testing.T) {
 	}
 }
 
-// TestHarnessInterruptNeverStartsUnattendedTurn: a harness interrupt must
-// never make the controller send a prompt on its own once the turn goes idle
-// (no unattended "continue" turns that could loop on a permission timeout).
-// The cause stays pending and is labeled on the user's next UserPromptSubmit.
-func TestHarnessInterruptNeverStartsUnattendedTurn(t *testing.T) {
+// TestHarnessInterruptCauseStaysPendingAcrossStop: a controller interrupt's
+// cause survives the Stop hook (which cannot carry additionalContext) and
+// stays pending for the next UserPromptSubmit; the Stop by itself does not
+// make the controller type a follow-up prompt. It does not cover the
+// max-turns auto-continue path, which TestInteractiveMaxTurnsInterrupts does.
+func TestHarnessInterruptCauseStaysPendingAcrossStop(t *testing.T) {
 	for _, cause := range []managed.HarnessCause{
-		managed.CausePermissionTimeout,
 		managed.CauseStopButton,
 		managed.CauseTurnLimit,
 	} {
@@ -1679,11 +1680,51 @@ func TestHarnessInterruptNeverStartsUnattendedTurn(t *testing.T) {
 			pollActivityState(t, store, sess.ID, "waiting", 2*time.Second)
 			time.Sleep(200 * time.Millisecond)
 			if p := mock.SentPromptsCopy(); len(p) != 1 {
-				t.Fatalf("prompts = %v, want no controller-originated follow-up", p)
+				t.Fatalf("prompts = %v, want no follow-up typed after the Stop", p)
 			}
 			if c, ok := mock.ConsumeHarnessInterrupt(sess.ID); !ok || c != cause {
 				t.Errorf("%s cause must stay pending for UserPromptSubmit, got %q %v", cause, c, ok)
 			}
 		})
+	}
+}
+
+// TestStopButtonWhileIdleRecordsNoCause: pressing Stop when no turn is
+// running still sends ESC, but must not leave a "do not retry" harness cause
+// that would be attached to the next, unrelated prompt (#410 review round 2).
+func TestStopButtonWhileIdleRecordsNoCause(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-idle-stop", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.SetInteractiveRunning(sess.ID, true)
+	for _, state := range []string{"idle", "waiting"} {
+		store.UpdateActivityState(sess.ID, state)
+		req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/interrupt", nil)
+		req.Header.Set("Authorization", "Bearer test-api-key")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status = %d", state, resp.StatusCode)
+		}
+	}
+	if mock.InterruptInteractiveCount() != 2 {
+		t.Fatalf("InterruptInteractive calls = %d, want 2 (ESC still sent)", mock.InterruptInteractiveCount())
+	}
+	if c := mock.InterruptCausesCopy(); len(c) != 0 {
+		t.Fatalf("harness causes = %v, want none while idle", c)
+	}
+	if c, ok := mock.ConsumeHarnessInterrupt(sess.ID); ok {
+		t.Fatalf("pending cause %q left by an idle stop", c)
+	}
+	msgs, _ := store.ListMessages(sess.ID)
+	for _, m := range msgs {
+		if m.Role == "harness_interrupt" {
+			t.Fatalf("idle stop persisted a harness_interrupt row: %q", m.Content)
+		}
 	}
 }

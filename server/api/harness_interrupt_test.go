@@ -209,12 +209,21 @@ wait:
 		}
 	}
 
-	// The CLI interrupt line must not be persisted as something the user typed.
+	// The interrupt is persisted as exactly one structured harness_interrupt
+	// row naming the turn_limit cause, so history shows it apart from the user.
 	msgs, _ := store.ListMessages(sess.ID)
+	var rows []string
 	for _, m := range msgs {
-		if m.Role == "user" && strings.Contains(m.Content, "Request interrupted by user") {
-			t.Errorf("CLI interrupt line persisted as a user message: %q", m.Content)
+		if m.Role == "harness_interrupt" {
+			rows = append(rows, m.Content)
 		}
+	}
+	if len(rows) != 1 {
+		t.Fatalf("harness_interrupt rows = %v, want exactly 1", rows)
+	}
+	var row struct{ Cause, Message string }
+	if err := json.Unmarshal([]byte(rows[0]), &row); err != nil || row.Cause != "turn_limit" || row.Message == "" {
+		t.Errorf("harness_interrupt row = %q (err %v), want structured turn_limit cause", rows[0], err)
 	}
 
 	mock.SignalStop(sess.ID)
@@ -240,6 +249,7 @@ func TestWorkflowAgentInterruptRecordsHarnessEvent(t *testing.T) {
 		latest: map[string]string{"run2": snap},
 	})
 	mock.SetInteractiveRunning(sess.ID, true)
+	s.store.UpdateActivityState(sess.ID, "working")
 
 	b := mock.GetBroadcaster(sess.ID)
 	ch := b.Subscribe()

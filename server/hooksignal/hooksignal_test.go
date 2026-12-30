@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestRunPostsHookEvent(t *testing.T) {
@@ -574,5 +575,38 @@ func TestRunWithOutputCapsAdditionalContext(t *testing.T) {
 	}
 	if n := len(got.HookSpecificOutput.AdditionalContext); n != 4096 {
 		t.Errorf("additionalContext length = %d, want capped at 4096", n)
+	}
+}
+
+// TestRunWithOutputCapNeverSplitsRune: when the 4096-byte cap falls inside a
+// multi-byte rune, the context is cut before that rune, never mid-rune.
+func TestRunWithOutputCapNeverSplitsRune(t *testing.T) {
+	long := strings.Repeat("a", 4094) + "€" + strings.Repeat("b", 100) // € spans bytes 4094..4096
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"` + long + `"}}`))
+	}))
+	defer srv.Close()
+	keyFile := filepath.Join(t.TempDir(), "api.key")
+	os.WriteFile(keyFile, []byte("k"), 0600)
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+	var out strings.Builder
+	if err := RunWithOutput("user_prompt_submit", "m1", port, keyFile, strings.NewReader("{}"), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(out.String()) {
+		t.Fatalf("hook output is not valid UTF-8: %q", out.String())
+	}
+	var got struct {
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &got); err != nil {
+		t.Fatalf("decode %q: %v", out.String(), err)
+	}
+	ctx := got.HookSpecificOutput.AdditionalContext
+	if ctx != strings.Repeat("a", 4094) {
+		t.Errorf("capped context = %d bytes ending %q, want the 4094 'a' bytes before the split rune", len(ctx), ctx[max(0, len(ctx)-8):])
 	}
 }

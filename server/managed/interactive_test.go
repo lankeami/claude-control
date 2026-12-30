@@ -1504,3 +1504,63 @@ func TestHarnessInterruptContextWarnsAgainstSpoofs(t *testing.T) {
 		}
 	}
 }
+
+// TestHarnessInterruptUserStopIsSticky: a stop the user asked for through the
+// controller must not be overwritten by an automatic controller interrupt that
+// lands before the model reads it, or the model would be told to check in and
+// continue when the user wanted it halted (#410 security review).
+func TestHarnessInterruptUserStopIsSticky(t *testing.T) {
+	cases := []struct {
+		first, second, want HarnessCause
+	}{
+		{CauseStopButton, CauseTurnLimit, CauseStopButton},
+		{CauseStopButton, CauseWorkflowTimeout, CauseStopButton},
+		{CauseWorkflowCancel, CauseTurnLimit, CauseWorkflowCancel},
+		{CauseWorkflowCancel, CauseWorkflowTimeout, CauseWorkflowCancel},
+		{CauseTurnLimit, CauseStopButton, CauseStopButton},
+		{CauseStopButton, CauseWorkflowCancel, CauseWorkflowCancel},
+	}
+	for _, tc := range cases {
+		t.Run(string(tc.first)+"_then_"+string(tc.second), func(t *testing.T) {
+			m := newTestManager("cat")
+			if _, err := m.EnsureInteractive("s-sticky", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+				t.Fatal(err)
+			}
+			defer m.ShutdownInteractive("s-sticky", time.Second)
+			if err := m.InterruptInteractiveWithCause("s-sticky", tc.first); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.InterruptInteractiveWithCause("s-sticky", tc.second); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := m.ConsumeHarnessInterrupt("s-sticky"); got != tc.want {
+				t.Fatalf("pending cause = %q, want %q", got, tc.want)
+			}
+			// Once consumed, a new automatic cause records normally.
+			if err := m.InterruptInteractiveWithCause("s-sticky", CauseTurnLimit); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := m.ConsumeHarnessInterrupt("s-sticky"); got != CauseTurnLimit {
+				t.Fatalf("after consume, pending cause = %q, want %q", got, CauseTurnLimit)
+			}
+		})
+	}
+}
+
+func TestWorkflowTimeoutCauseIsHarnessNotUser(t *testing.T) {
+	if !CauseWorkflowTimeout.Valid() {
+		t.Fatal("workflow_timeout must be a valid cause")
+	}
+	if CauseWorkflowTimeout.UserInitiated() {
+		t.Fatal("a workflow timeout is automatic, not a user stop")
+	}
+	ctx := strings.ToLower(HarnessInterruptContext(CauseWorkflowTimeout))
+	for _, want := range []string{"workflow_timeout", "not the user", "check with the user"} {
+		if !strings.Contains(ctx, want) {
+			t.Errorf("context missing %q: %s", want, ctx)
+		}
+	}
+	if !strings.Contains(CauseWorkflowTimeout.Description(), "timed out") {
+		t.Errorf("description = %q, want it to say the step timed out", CauseWorkflowTimeout.Description())
+	}
+}
