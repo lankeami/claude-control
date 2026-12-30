@@ -1313,8 +1313,14 @@ func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveP
 	log.Printf("session %s: writing ESC + /exit to interactive process (reason: %s)", sessionID, reason)
 	proc.PTY.Write([]byte("\x1b")) // clear any in-progress turn or input
 	time.Sleep(50 * time.Millisecond)
-	proc.PTY.Write([]byte("/exit\r"))
-	m.recordHarnessShutdown(sessionID, reason)
+	// Only label the /exit as the harness's when it reached the CLI. A failed
+	// write means the process is already exiting (e.g. the user's own /exit),
+	// and a wrong note is worse than a missing one.
+	if _, err := proc.PTY.Write([]byte("/exit\r")); err == nil {
+		m.recordHarnessShutdown(sessionID, reason)
+	} else {
+		log.Printf("session %s: /exit write failed, no harness shutdown note recorded: %v", sessionID, err)
+	}
 
 	select {
 	case <-proc.Done:
