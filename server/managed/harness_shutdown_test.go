@@ -49,7 +49,9 @@ func TestTeardownHarnessShutdownNote(t *testing.T) {
 		{ShutdownReasonDelete, false},
 	} {
 		t.Run(tc.reason, func(t *testing.T) {
-			m := newTestManager("cat")
+			// A CLI that exits on /exit, so the shutdown does not wait out
+			// its timeout (review round 3, #422).
+			m := newTestManager(writeScript(t, slowExitScript(filepath.Join(t.TempDir(), "exit-seen"))))
 			id := "s-td-" + tc.reason
 			if _, err := m.EnsureInteractive(id, InteractiveOpts{CWD: t.TempDir()}); err != nil {
 				t.Fatal(err)
@@ -213,7 +215,7 @@ func TestDropHarnessNotes(t *testing.T) {
 // ShutdownInteractive call keeps the conversation and records one.
 func TestServerAndDirectShutdownNotes(t *testing.T) {
 	isolateClaudeConfig(t)
-	m := newTestManager("cat")
+	m := newTestManager(writeScript(t, slowExitScript(filepath.Join(t.TempDir(), "exit-seen"))))
 	if _, err := m.EnsureInteractive("s-srv", InteractiveOpts{CWD: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
