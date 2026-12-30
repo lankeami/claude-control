@@ -34,6 +34,14 @@ import (
 	"github.com/jaychinthrajah/claude-controller/server/tunnel"
 )
 
+// Server log file location (relative to the instance config dir) and
+// rotation limits (issue #416).
+const (
+	serverLogRelPath    = "logs/server.log"
+	serverLogMaxBytes   = 10 << 20 // rotate at 10 MiB
+	serverLogMaxBackups = 5
+)
+
 func main() {
 	if len(os.Args) >= 2 && os.Args[1] == "mcp-bridge" {
 		bridgeFlags := flag.NewFlagSet("mcp-bridge", flag.ExitOnError)
@@ -115,7 +123,7 @@ func main() {
 	// explained after the launching terminal is gone (issue #416).
 	if cfgDir, err := instance.ConfigDir(*instanceName); err != nil {
 		log.Printf("Warning: no log file (config dir: %v)", err)
-	} else if lw, err := logfile.New(filepath.Join(cfgDir, "logs", "server.log"), 10<<20, 5); err != nil {
+	} else if lw, err := logfile.New(filepath.Join(cfgDir, serverLogRelPath), serverLogMaxBytes, serverLogMaxBackups); err != nil {
 		log.Printf("Warning: failed to open log file: %v", err)
 	} else {
 		defer lw.Close()
