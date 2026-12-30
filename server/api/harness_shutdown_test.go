@@ -118,6 +118,7 @@ func TestResumeHandlerDropsHarnessNotes(t *testing.T) {
 // next message respawns the process, and the respawned CLI's first
 // UserPromptSubmit gets the reap's note exactly once.
 func TestIdleReapNoteSurvivesRespawnEndToEnd(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)

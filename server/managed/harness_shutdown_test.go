@@ -13,6 +13,7 @@ import (
 // resumed conversation's next prompt tells the model the controller, not the
 // user, exited. The note is delivered once.
 func TestReapIdleRecordsHarnessShutdownNote(t *testing.T) {
+	isolateClaudeConfig(t)
 	m := newTestManager(writeScript(t, slowExitScript(filepath.Join(t.TempDir(), "exit-seen"))))
 	if _, err := m.EnsureInteractive("s-note", InteractiveOpts{CWD: t.TempDir()}); err != nil {
 		t.Fatal(err)
@@ -37,6 +38,7 @@ func TestReapIdleRecordsHarnessShutdownNote(t *testing.T) {
 // the session to a different CLI conversation that never saw this /exit), so
 // they leave nothing behind. Review round 1 (#422).
 func TestTeardownHarnessShutdownNote(t *testing.T) {
+	isolateClaudeConfig(t)
 	for _, tc := range []struct {
 		reason string
 		want   bool
@@ -70,6 +72,7 @@ func TestTeardownHarnessShutdownNote(t *testing.T) {
 // process running after an idle reap must keep the idle reap's note (the
 // conversation's last /exit is still the reap's).
 func TestKillWithoutProcessKeepsIdleReapNote(t *testing.T) {
+	isolateClaudeConfig(t)
 	m := newTestManager(writeScript(t, slowExitScript(filepath.Join(t.TempDir(), "exit-seen"))))
 	id := "s-kill-after-reap"
 	if _, err := m.EnsureInteractive(id, InteractiveOpts{CWD: t.TempDir()}); err != nil {
@@ -163,6 +166,7 @@ func TestReasonEndsConversation(t *testing.T) {
 // clear, delete or resume made while no process is running; otherwise it
 // mislabels the first prompt of the new conversation (and leaks on delete).
 func TestConversationEndingTeardownWithoutProcessDropsNote(t *testing.T) {
+	isolateClaudeConfig(t)
 	for _, reason := range []string{ShutdownReasonClear, ShutdownReasonDelete, ShutdownReasonResume} {
 		t.Run(reason, func(t *testing.T) {
 			m := newTestManager(writeScript(t, slowExitScript(filepath.Join(t.TempDir(), "exit-seen"))))
@@ -208,6 +212,7 @@ func TestDropHarnessNotes(t *testing.T) {
 // cannot deliver it after the restart; it records none. A direct
 // ShutdownInteractive call keeps the conversation and records one.
 func TestServerAndDirectShutdownNotes(t *testing.T) {
+	isolateClaudeConfig(t)
 	m := newTestManager("cat")
 	if _, err := m.EnsureInteractive("s-srv", InteractiveOpts{CWD: t.TempDir()}); err != nil {
 		t.Fatal(err)
@@ -249,5 +254,65 @@ func TestFailedExitWriteRecordsNoShutdownNote(t *testing.T) {
 	}
 	if reason, ok := m.ConsumeHarnessShutdown("s-failed-write"); ok {
 		t.Fatalf("failed /exit write recorded a %q shutdown note", reason)
+	}
+}
+
+// isolateClaudeConfig points CLAUDE_CONFIG_DIR at a temp dir so tests that
+// spawn a process never write trust entries into the real Claude config.
+func isolateClaudeConfig(t *testing.T) {
+	t.Helper()
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+}
+
+// Review round 2 (#422): the note is recorded only once the old process has
+// exited. While the dying CLI is still running (it can still fire a
+// UserPromptSubmit hook for the /exit it was sent), no note is pending, so
+// the dying process cannot consume it.
+func TestShutdownNoteRecordedOnlyAfterExit(t *testing.T) {
+	isolateClaudeConfig(t)
+	marker := filepath.Join(t.TempDir(), "exit-seen")
+	m := newTestManager(writeScript(t, slowExitScript(marker)))
+	id := "s-after-exit"
+	if _, err := m.EnsureInteractive(id, InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive(id, time.Second) })
+	errCh := make(chan error, 1)
+	go func() { errCh <- m.TeardownWithReason(id, 5*time.Second, ShutdownReasonKill) }()
+	waitForFile(t, marker) // the CLI has read /exit and is still exiting
+	if r, ok := m.ConsumeHarnessShutdown(id); ok {
+		t.Fatalf("note %q was pending while the old process was still running", r)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := m.ConsumeHarnessShutdown(id); !ok || r != ShutdownReasonKill {
+		t.Fatalf("note after exit = (%q, %v), want (%q, true)", r, ok, ShutdownReasonKill)
+	}
+}
+
+// Review round 2 (#422): idle reap, respawn, then Force Kill. The kill's
+// /exit is now the conversation's latest, so its note replaces the reap's.
+func TestKillAfterReapAndRespawnRecordsKillNote(t *testing.T) {
+	isolateClaudeConfig(t)
+	m := newTestManager(writeScript(t, slowExitScript(filepath.Join(t.TempDir(), "exit-seen"))))
+	id := "s-reap-respawn-kill"
+	if _, err := m.EnsureInteractive(id, InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive(id, time.Second) })
+	time.Sleep(20 * time.Millisecond)
+	m.ReapIdle(10 * time.Millisecond)
+	if m.IsInteractiveRunning(id) {
+		t.Fatal("idle session was not reaped")
+	}
+	if _, err := m.EnsureInteractive(id, InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.TeardownWithReason(id, 5*time.Second, ShutdownReasonKill); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := m.ConsumeHarnessShutdown(id); !ok || r != ShutdownReasonKill {
+		t.Fatalf("note = (%q, %v), want (%q, true)", r, ok, ShutdownReasonKill)
 	}
 }
