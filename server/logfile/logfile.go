@@ -22,8 +22,18 @@ type Writer struct {
 
 // New opens (creating parent directories as needed) the log file at path.
 func New(path string, maxBytes int64, maxBackups int) (*Writer, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+	// The log records session IDs, paths and errors, so keep it private to
+	// the owning user like api.key. Chmod also tightens a directory created
+	// by an earlier, world-readable install.
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		return nil, err
+	}
+	for i := 1; i <= maxBackups; i++ {
+		_ = os.Chmod(fmt.Sprintf("%s.%d", path, i), 0600) // absent backups are fine
 	}
 	w := &Writer{path: path, maxBytes: maxBytes, maxBackups: maxBackups}
 	if err := w.open(); err != nil {
@@ -33,8 +43,13 @@ func New(path string, maxBytes int64, maxBackups int) (*Writer, error) {
 }
 
 func (w *Writer) open() error {
-	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
+		return err
+	}
+	// Tighten a file left world-readable by an earlier install.
+	if err := f.Chmod(0600); err != nil {
+		f.Close()
 		return err
 	}
 	fi, err := f.Stat()
