@@ -270,8 +270,16 @@ func (m *Manager) SetReapCallback(fn func(sessionID string, idleFor time.Duratio
 	m.onReap = fn
 }
 
-// ShutdownReasonServer is the shutdown cause ShutdownAll reports.
-const ShutdownReasonServer = "server shutdown"
+// Shutdown causes passed to TeardownWithReason and reported to the shutdown
+// callback (issue #416).
+const (
+	ShutdownReasonKill   = "kill"
+	ShutdownReasonClear  = "clear"
+	ShutdownReasonResume = "resume"
+	ShutdownReasonDelete = "delete"
+	// ShutdownReasonServer is the cause ShutdownAll reports.
+	ShutdownReasonServer = "server shutdown"
+)
 
 // SetShutdownCallback installs a callback invoked after every Teardown or
 // ShutdownAll that stopped a running process, with the session ID and cause.
