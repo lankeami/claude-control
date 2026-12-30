@@ -1650,8 +1650,11 @@ func TestSendMessageInteractiveMarksRequestBeforeStateWrites(t *testing.T) {
 // TestHarnessInterruptCauseStaysPendingAcrossStop: a controller interrupt's
 // cause survives the Stop hook (which cannot carry additionalContext) and
 // stays pending for the next UserPromptSubmit; the Stop by itself does not
-// make the controller type a follow-up prompt. It does not cover the
-// max-turns auto-continue path, which TestInteractiveMaxTurnsInterrupts does.
+// make the controller type a follow-up prompt. The Stop goes through the real
+// hook-event endpoint and the cause is read back through a real
+// user_prompt_submit response, so the handler (not just the mock's map) is
+// covered. It does not cover the max-turns auto-continue path, which
+// TestInteractiveMaxTurnsInterrupts does.
 func TestHarnessInterruptCauseStaysPendingAcrossStop(t *testing.T) {
 	for _, cause := range []managed.HarnessCause{
 		managed.CauseStopButton,
@@ -1673,17 +1676,35 @@ func TestHarnessInterruptCauseStaysPendingAcrossStop(t *testing.T) {
 			for time.Now().Before(deadline) && len(mock.SentPromptsCopy()) == 0 {
 				time.Sleep(10 * time.Millisecond)
 			}
-			if err := mock.InterruptInteractiveWithCause(sess.ID, cause); err != nil {
+			if cause == managed.CauseStopButton {
+				// The real stop button endpoint, mid-turn.
+				req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/interrupt", nil)
+				req.Header.Set("Authorization", "Bearer test-api-key")
+				r, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.Body.Close()
+				if r.StatusCode != http.StatusOK {
+					t.Fatalf("interrupt status = %d", r.StatusCode)
+				}
+			} else if err := mock.InterruptInteractiveWithCause(sess.ID, cause); err != nil {
 				t.Fatal(err)
 			}
-			mock.SignalStop(sess.ID)
+			if out := postHookEventDecode(t, ts, sess.ID, `{"event":"stop"}`); out.HookSpecificOutput != nil {
+				t.Fatalf("stop injected context: %+v", *out.HookSpecificOutput)
+			}
 			pollActivityState(t, store, sess.ID, "waiting", 2*time.Second)
 			time.Sleep(200 * time.Millisecond)
 			if p := mock.SentPromptsCopy(); len(p) != 1 {
 				t.Fatalf("prompts = %v, want no follow-up typed after the Stop", p)
 			}
-			if c, ok := mock.ConsumeHarnessInterrupt(sess.ID); !ok || c != cause {
-				t.Errorf("%s cause must stay pending for UserPromptSubmit, got %q %v", cause, c, ok)
+			out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`)
+			if out.HookSpecificOutput == nil {
+				t.Fatalf("%s cause must stay pending for UserPromptSubmit: no hookSpecificOutput", cause)
+			}
+			if !strings.Contains(out.HookSpecificOutput.AdditionalContext, "cause: "+string(cause)) {
+				t.Errorf("additionalContext does not name cause %s: %s", cause, out.HookSpecificOutput.AdditionalContext)
 			}
 		})
 	}
