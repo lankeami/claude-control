@@ -87,6 +87,10 @@ func TestResumeHandlerDropsHarnessNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	mock.RecordHarnessShutdown(sess.ID, managed.ShutdownReasonIdleReap)
+	// A pending interrupt cause belongs to the old conversation too.
+	if err := mock.InterruptInteractiveWithCause(sess.ID, managed.CauseTurnLimit); err != nil {
+		t.Fatal(err)
+	}
 
 	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/resume", strings.NewReader(`{"session_id":"`+target+`"}`))
 	req.Header.Set("Authorization", "Bearer test-api-key")
@@ -101,5 +105,8 @@ func TestResumeHandlerDropsHarnessNotes(t *testing.T) {
 	}
 	if r, ok := mock.ConsumeHarnessShutdown(sess.ID); ok {
 		t.Fatalf("stale %q shutdown note survived resume into a different conversation", r)
+	}
+	if c, ok := mock.ConsumeHarnessInterrupt(sess.ID); ok {
+		t.Fatalf("stale %v interrupt cause survived resume into a different conversation", c)
 	}
 }
