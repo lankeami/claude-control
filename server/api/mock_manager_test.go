@@ -131,6 +131,10 @@ func (m *MockManager) Teardown(sessionID string, timeout time.Duration) error {
 	return nil
 }
 
+func (m *MockManager) TeardownWithReason(sessionID string, timeout time.Duration, reason string) error {
+	return m.Teardown(sessionID, timeout)
+}
+
 func (m *MockManager) SpawnShell(sessionID string, opts managed.ShellOpts) (*managed.Process, error) {
 	if m.OnSpawnShell != nil {
 		return m.OnSpawnShell(sessionID, opts)

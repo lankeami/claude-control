@@ -692,7 +692,7 @@ func (s *Server) handleKillSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.manager != nil {
-		if err := s.manager.Teardown(sessionID, 10*time.Second); err != nil {
+		if err := s.manager.TeardownWithReason(sessionID, 10*time.Second, "kill"); err != nil {
 			log.Printf("[kill] teardown error for %s: %v", sessionID, err)
 		}
 	}
@@ -1190,7 +1190,7 @@ func (s *Server) handleClearSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.manager.Teardown(sessionID, 5*time.Second)
+	s.manager.TeardownWithReason(sessionID, 5*time.Second, "clear")
 
 	if err := s.store.ClearSession(sessionID); err != nil {
 		log.Printf("clear session %s: %v", sessionID, err)

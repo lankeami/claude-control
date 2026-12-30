@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -26,6 +27,7 @@ import (
 	"github.com/jaychinthrajah/claude-controller/server/db"
 	"github.com/jaychinthrajah/claude-controller/server/hooksignal"
 	"github.com/jaychinthrajah/claude-controller/server/instance"
+	"github.com/jaychinthrajah/claude-controller/server/logfile"
 	"github.com/jaychinthrajah/claude-controller/server/managed"
 	"github.com/jaychinthrajah/claude-controller/server/mcp"
 	"github.com/jaychinthrajah/claude-controller/server/scheduler"
@@ -107,6 +109,17 @@ func main() {
 			}
 			*port = findAvailablePort(preferred)
 		}
+	}
+
+	// Mirror server logs to a rotating file so shutdowns and reaps can be
+	// explained after the launching terminal is gone (issue #416).
+	if cfgDir, err := instance.ConfigDir(*instanceName); err != nil {
+		log.Printf("Warning: no log file (config dir: %v)", err)
+	} else if lw, err := logfile.New(filepath.Join(cfgDir, "logs", "server.log"), 10<<20, 5); err != nil {
+		log.Printf("Warning: failed to open log file: %v", err)
+	} else {
+		defer lw.Close()
+		log.SetOutput(io.MultiWriter(os.Stderr, lw))
 	}
 
 	if *dbPath == "" {

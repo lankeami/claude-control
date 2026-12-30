@@ -445,7 +445,7 @@ func (s *Server) handleResumeSession(w http.ResponseWriter, r *http.Request) {
 
 	// Teardown any running process
 	if s.manager.IsRunning(sessionID) {
-		if err := s.manager.Teardown(sessionID, 5*time.Second); err != nil {
+		if err := s.manager.TeardownWithReason(sessionID, 5*time.Second, "resume"); err != nil {
 			http.Error(w, fmt.Sprintf("failed to stop running process: %v", err), http.StatusConflict)
 			return
 		}

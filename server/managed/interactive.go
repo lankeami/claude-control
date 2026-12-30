@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -1184,10 +1185,16 @@ func (m *Manager) SetTranscript(sessionID, path string) {
 // EnsureInteractive waits and spawns a fresh process instead of being handed
 // the dying one.
 func (m *Manager) ShutdownInteractive(sessionID string, timeout time.Duration) error {
+	return m.shutdownInteractive(sessionID, timeout, "shutdown")
+}
+
+// shutdownInteractive is ShutdownInteractive with the cause logged beside the
+// ESC and /exit writes (issue #416).
+func (m *Manager) shutdownInteractive(sessionID string, timeout time.Duration, reason string) error {
 	mu := m.sessionMutex(sessionID)
 	mu.Lock()
 	defer mu.Unlock()
-	return m.shutdownInteractiveLocked(m.getInteractive(sessionID), timeout)
+	return m.shutdownInteractiveLocked(sessionID, m.getInteractive(sessionID), timeout, reason)
 }
 
 // reapInteractiveIfIdle shuts the session's interactive process down only if
@@ -1208,7 +1215,7 @@ func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration,
 	if !stillIdle {
 		return false
 	}
-	_ = m.shutdownInteractiveLocked(proc, 10*time.Second)
+	_ = m.shutdownInteractiveLocked(sessionID, proc, 10*time.Second, "idle reap")
 	if onReap != nil {
 		onReap()
 	}
@@ -1222,10 +1229,14 @@ func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration,
 // as a harness interrupt: the reaper only shuts down idle processes, and the
 // Teardown callers (kill, clear, resume, delete) end the conversation or are
 // the user's own action, so there is no in-flight tool call to relabel.
-func (m *Manager) shutdownInteractiveLocked(proc *InteractiveProc, timeout time.Duration) error {
+func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveProc, timeout time.Duration, reason string) error {
 	if proc == nil {
 		return nil
 	}
+	// Every ESC and /exit write is logged with its cause and caller so a
+	// shutdown can be explained after the fact (issue #416).
+	caller := callerName(2)
+	log.Printf("session %s: writing ESC + /exit to interactive process (reason: %s, caller: %s)", sessionID, reason, caller)
 	proc.PTY.Write([]byte("\x1b")) // clear any in-progress turn or input
 	time.Sleep(50 * time.Millisecond)
 	proc.PTY.Write([]byte("/exit\r"))
@@ -1238,4 +1249,17 @@ func (m *Manager) shutdownInteractiveLocked(proc *InteractiveProc, timeout time.
 		<-proc.Done
 		return nil
 	}
+}
+
+// callerName returns the function name skip frames above its caller, for
+// shutdown logging.
+func callerName(skip int) string {
+	pc, _, _, ok := runtime.Caller(skip)
+	if !ok {
+		return "unknown"
+	}
+	if fn := runtime.FuncForPC(pc); fn != nil {
+		return fn.Name()
+	}
+	return "unknown"
 }

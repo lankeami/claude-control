@@ -58,6 +58,20 @@ func WireReaper(mgr *managed.Manager, store *db.Store) {
 		}
 		mgr.GetBroadcaster(sessionID).Send(string(evt))
 	})
+
+	// Every other controller-initiated shutdown (kill, clear, resume,
+	// delete, server shutdown) also leaves a durable row naming its cause,
+	// so no shutdown is silent (issue #416).
+	mgr.SetShutdownCallback(func(sessionID, reason string) {
+		if _, err := store.CreateMessage(sessionID, "system", shutdownNoticeText(sessionID, reason), 0); err != nil {
+			log.Printf("failed to record shutdown (%s) for session %s: %v", reason, sessionID, err)
+		}
+	})
+}
+
+// shutdownNoticeText is the system row recorded for a non-reap shutdown.
+func shutdownNoticeText(sessionID, reason string) string {
+	return fmt.Sprintf("Session process stopped by the controller (reason: %s) (session %s)", reason, sessionID)
 }
 
 // reapNoticeText is the user-facing reap message, persisted as the session's
