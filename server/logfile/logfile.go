@@ -18,6 +18,9 @@ type Writer struct {
 	maxBackups int
 	f          *os.File
 	size       int64
+	// closed is set only by Close. A nil f with closed false means a rotation
+	// failed, and the next Write reopens the file.
+	closed bool
 }
 
 // New opens (creating parent directories as needed) the log file at path.
@@ -64,8 +67,13 @@ func (w *Writer) open() error {
 func (w *Writer) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.f == nil {
+	if w.closed {
 		return 0, fmt.Errorf("logfile: closed")
+	}
+	if w.f == nil {
+		if err := w.open(); err != nil {
+			return 0, err
+		}
 	}
 	if w.maxBytes > 0 && w.size > 0 && w.size+int64(len(p)) > w.maxBytes {
 		if err := w.rotate(); err != nil {
@@ -102,6 +110,7 @@ func (w *Writer) rotate() error {
 func (w *Writer) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.closed = true
 	if w.f == nil {
 		return nil
 	}

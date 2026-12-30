@@ -201,11 +201,12 @@ func TestWriterBackupOrder(t *testing.T) {
 	}
 }
 
-// A failed rotation leaves the writer closed with an error, not panicking on
-// a nil file.
-func TestWriterFailedRotateReturnsError(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "server.log")
+// A failed rotation returns an error, and the writer recovers on the next
+// Write instead of staying closed until restart (review round 2, #421). The
+// failure comes from a non-empty directory at the backup path, so the test
+// does not depend on file permissions and also works as root.
+func TestWriterRecoversAfterFailedRotate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.log")
 	w, err := New(path, 10, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -214,16 +215,23 @@ func TestWriterFailedRotateReturnsError(t *testing.T) {
 	if _, err := w.Write([]byte("0123456789")); err != nil {
 		t.Fatal(err)
 	}
-	// Make the reopen fail: replace the directory's write permission so the
-	// fresh log file cannot be created after the rename.
-	if err := os.Chmod(dir, 0500); err != nil {
+	blocker := path + ".1"
+	if err := os.MkdirAll(filepath.Join(blocker, "keep"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(dir, 0700) })
 	if _, err := w.Write([]byte("more")); err == nil {
-		t.Fatal("Write succeeded although rotation could not reopen the file")
+		t.Fatal("Write succeeded although rotation could not rename the log")
 	}
-	if _, err := w.Write([]byte("again")); err == nil || !strings.Contains(err.Error(), "closed") {
-		t.Fatalf("Write after failed rotate err = %v, want closed error", err)
+	if err := os.RemoveAll(blocker); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.Write([]byte("again")); err != nil || n != 5 {
+		t.Fatalf("Write after failed rotate = %d, %v; want recovery", n, err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "again" {
+		t.Errorf("active log = %q, want %q", data, "again")
+	}
+	if data, _ := os.ReadFile(blocker); string(data) != "0123456789" {
+		t.Errorf("backup = %q, want the pre-failure content", data)
 	}
 }
