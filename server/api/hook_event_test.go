@@ -384,3 +384,49 @@ func TestHarnessInterruptAdditionalContext(t *testing.T) {
 		t.Fatalf("harness context delivered twice: %+v", *out.HookSpecificOutput)
 	}
 }
+
+// TestStopButtonThenTurnLimitKeepsDeliberateStop: the stop button pressed
+// mid-turn, followed by a turn-limit ESC before the next prompt, must still
+// tell the model it was a deliberate stop, never "not the user, continue"
+// (#410 review round 3: the mock mirrors managed.Manager's sticky rule).
+func TestStopButtonThenTurnLimitKeepsDeliberateStop(t *testing.T) {
+	old := escStopFallback
+	escStopFallback = 10 * time.Millisecond
+	defer func() { escStopFallback = old }()
+
+	ts, store, mock := setupMockTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/hook-sticky", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.SetInteractiveRunning(sess.ID, true)
+	store.UpdateActivityState(sess.ID, "working")
+
+	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/interrupt", nil)
+	req.Header.Set("Authorization", "Bearer test-api-key")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("interrupt status = %d", resp.StatusCode)
+	}
+	if err := mock.InterruptInteractiveWithCause(sess.ID, managed.CauseTurnLimit); err != nil {
+		t.Fatal(err)
+	}
+
+	out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`)
+	if out.HookSpecificOutput == nil {
+		t.Fatal("user_prompt_submit after stop button: no hookSpecificOutput")
+	}
+	ctx := strings.ToLower(out.HookSpecificOutput.AdditionalContext)
+	for _, want := range []string{"stop_button", "deliberate", "do not retry"} {
+		if !strings.Contains(ctx, want) {
+			t.Errorf("additionalContext missing %q: %s", want, ctx)
+		}
+	}
+	if strings.Contains(ctx, "not the user") {
+		t.Errorf("a deliberate stop was relabeled as not the user: %s", ctx)
+	}
+}
