@@ -207,11 +207,12 @@ func TestPermissionTimeoutHarnessDeny(t *testing.T) {
 	permissionTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { permissionTimeout = orig })
 
-	ts, store := setupTestServer(t)
-	defer ts.Close()
-	defer store.Close()
+	ts, store, mock := setupMockTestServer(t)
 
 	sess, _ := store.CreateManagedSession("/tmp/test", `["Read"]`, 50, 5.0, 0)
+	b := mock.GetBroadcaster(sess.ID)
+	sse := b.Subscribe()
+	defer b.Unsubscribe(sse)
 	ch := postPermissionRequest(t, ts.URL, sess.ID)
 
 	select {
@@ -227,6 +228,45 @@ func TestPermissionTimeoutHarnessDeny(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("permission-request did not time out")
+	}
+
+	// The web UI must learn the controller denied it: one persisted
+	// harness_interrupt row and one SSE event, both with cause
+	// permission_timeout (#410 review round 3).
+	msgs, _ := store.ListMessages(sess.ID)
+	rows := 0
+	for _, m := range msgs {
+		if m.Role != "harness_interrupt" {
+			continue
+		}
+		rows++
+		var content map[string]string
+		if err := json.Unmarshal([]byte(m.Content), &content); err != nil || content["cause"] != "permission_timeout" {
+			t.Errorf("harness_interrupt row = %q, want cause permission_timeout", m.Content)
+		}
+	}
+	if rows != 1 {
+		t.Errorf("harness_interrupt rows = %d, want 1", rows)
+	}
+	events := 0
+	deadline := time.After(time.Second)
+drain:
+	for {
+		select {
+		case raw := <-sse:
+			var ev map[string]interface{}
+			if json.Unmarshal([]byte(raw), &ev) == nil && ev["type"] == "harness_interrupt" {
+				events++
+				if ev["cause"] != "permission_timeout" {
+					t.Errorf("harness_interrupt event cause = %v, want permission_timeout", ev["cause"])
+				}
+			}
+		case <-deadline:
+			break drain
+		}
+	}
+	if events != 1 {
+		t.Errorf("harness_interrupt SSE events = %d, want 1", events)
 	}
 }
 
