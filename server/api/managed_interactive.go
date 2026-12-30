@@ -1256,9 +1256,21 @@ func (s *Server) recordHarnessInterruptEvent(sessionID string, cause managed.Har
 	s.manager.GetBroadcaster(sessionID).Send(string(eventJSON))
 }
 
-// sessionTurnActive reports whether the session has a turn running, per its
-// persisted activity state.
+// sessionTurnActive reports whether the session has a turn running: its
+// persisted activity state is "working" or "input_needed", or a relayed
+// permission request or AskUserQuestion is pending. A pending tool call is
+// exactly where an ESC becomes the CLI's "user does not want to proceed"
+// rejection, so it counts as an active turn (#410 review round 3).
 func (s *Server) sessionTurnActive(sessionID string) bool {
+	if s.permissions != nil && s.permissions.Get(sessionID) != nil {
+		return true
+	}
+	if s.pendingQuestions != nil && s.pendingQuestions.Get(sessionID) != nil {
+		return true
+	}
 	sess, err := s.store.GetSession(sessionID)
-	return err == nil && sess != nil && sess.ActivityState == "working"
+	if err != nil || sess == nil {
+		return false
+	}
+	return sess.ActivityState == "working" || sess.ActivityState == "input_needed"
 }
