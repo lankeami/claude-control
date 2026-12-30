@@ -285,9 +285,17 @@ func TestPermissionHarnessTimeoutDenyLabel(t *testing.T) {
 	assertHarnessLabel(t, out.HookSpecificOutput.Decision.Message, "permission_timeout")
 }
 
-func TestPermissionHarnessRelayErrorDenyLabel(t *testing.T) {
-	out := runPermDeny(t, `{"decision":"deny","reason":"permission_relay_error","source":"harness"}`)
-	assertHarnessLabel(t, out.HookSpecificOutput.Decision.Message, "permission_relay_error")
+// A harness deny with no reason still names the harness, with cause unknown.
+func TestPermissionHarnessEmptyReasonDenyLabel(t *testing.T) {
+	out := runPermDeny(t, `{"decision":"deny","source":"harness"}`)
+	assertHarnessLabel(t, out.HookSpecificOutput.Decision.Message, "cause: unknown")
+}
+
+// The legacy reason "timeout" is only ever sent by the server's timeout path,
+// so it is a harness timeout even when source says "user".
+func TestPermissionLegacyTimeoutOverridesUserSource(t *testing.T) {
+	out := runPermDeny(t, `{"decision":"deny","reason":"timeout","source":"user"}`)
+	assertHarnessLabel(t, out.HookSpecificOutput.Decision.Message, "permission_timeout")
 }
 
 // A server that predates the source field reports timeouts as reason
