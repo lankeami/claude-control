@@ -70,7 +70,7 @@ func TestManagerTeardown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = m.Teardown("sess-1", 2*time.Second)
+	err = m.TeardownWithReason("sess-1", 2*time.Second, ShutdownReasonKill)
 	if err != nil {
 		t.Fatalf("teardown failed: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestManagerSpawnShellBlocksConcurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Teardown("sess-concurrent", 2*time.Second)
+	defer m.TeardownWithReason("sess-concurrent", 2*time.Second, ShutdownReasonKill)
 
 	_, err = m.SpawnShell("sess-concurrent", ShellOpts{
 		Command: "echo blocked",
@@ -167,7 +167,7 @@ func TestSpawnExposesStdin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Teardown("stdin-test", 2*time.Second)
+	defer m.TeardownWithReason("stdin-test", 2*time.Second, ShutdownReasonKill)
 
 	if proc.Stdin == nil {
 		t.Fatal("proc.Stdin should not be nil")
@@ -207,7 +207,7 @@ func TestEnsureProcessSpawnsAndReuses(t *testing.T) {
 		t.Error("EnsureProcess should return the same process on second call")
 	}
 
-	m.Teardown("reuse-test", 2*time.Second)
+	m.TeardownWithReason("reuse-test", 2*time.Second, ShutdownReasonKill)
 }
 
 func TestSendTurn(t *testing.T) {
@@ -235,7 +235,7 @@ func TestSendTurn(t *testing.T) {
 		t.Errorf("got %q, want %q", got, msg)
 	}
 
-	m.Teardown("send-turn-test", 2*time.Second)
+	m.TeardownWithReason("send-turn-test", 2*time.Second, ShutdownReasonKill)
 }
 
 func TestIdleTimeoutReapsProcess(t *testing.T) {
@@ -382,7 +382,7 @@ func TestReapIdleSkipsSessionWithRecentBackgroundActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Teardown("bg-active", 2*time.Second)
+	defer m.TeardownWithReason("bg-active", 2*time.Second, ShutdownReasonKill)
 
 	// Turn-idle clock says this session is long past the timeout...
 	m.mu.Lock()

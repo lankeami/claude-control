@@ -503,12 +503,6 @@ func (m *Manager) SpawnShell(sessionID string, opts ShellOpts) (*Process, error)
 	return proc, nil
 }
 
-// Teardown ends the session's processes with a generic "teardown" cause.
-// Prefer TeardownWithReason so the recorded shutdown names its caller.
-func (m *Manager) Teardown(sessionID string, timeout time.Duration) error {
-	return m.TeardownWithReason(sessionID, timeout, "teardown")
-}
-
 // TeardownWithReason stops every process the session has running and, when
 // one was running, logs and reports the shutdown with reason (issue #416).
 // A failed shutdown is reported with its error, not as a clean stop.

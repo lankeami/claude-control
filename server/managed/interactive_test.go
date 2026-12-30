@@ -1429,7 +1429,7 @@ func TestTeardownClearsPendingHarnessCause(t *testing.T) {
 	if err := m.InterruptInteractiveWithCause("s-td", CauseTurnLimit); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Teardown("s-td", time.Second); err != nil {
+	if err := m.TeardownWithReason("s-td", time.Second, ShutdownReasonKill); err != nil {
 		t.Fatal(err)
 	}
 	if cause, ok := m.PendingHarnessInterrupt("s-td"); ok {
