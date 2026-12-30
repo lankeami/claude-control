@@ -633,3 +633,74 @@ func TestPermissionDecisionMatchingDismissMarkerStaysUser(t *testing.T) {
 		t.Fatal("long-poll did not end after Respond")
 	}
 }
+
+// TestPermissionLongPollAnsweredAtDeadline: when the timeout fires but
+// Respond or Dismiss already removed the entry, DeleteIf fails and the
+// long-poll must answer with the remover's value: no permission_timeout
+// notice and no activity-state change (#420 review). onPermissionTimeout
+// runs inside the timeout branch, so the race is deterministic.
+func TestPermissionLongPollAnsweredAtDeadline(t *testing.T) {
+	cases := []struct {
+		name       string
+		remove     func(e *questionTestEnv, p *PendingPermission)
+		wantBody   map[string]string
+		wantCauses []string
+	}{
+		{"responded", func(e *questionTestEnv, _ *PendingPermission) {
+			if !e.s.permissions.Respond(e.id, "allow") {
+				t.Error("Respond returned false at the deadline")
+			}
+		}, map[string]string{"decision": "allow", "source": "user"}, nil},
+		{"dismissed", func(e *questionTestEnv, p *PendingPermission) {
+			if !e.s.permissions.Dismiss(e.id, p) {
+				t.Error("Dismiss returned false at the deadline")
+			}
+		}, map[string]string{"decision": "deny", "source": "harness", "reason": string(dismissedPromptCause)}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			origTimeout, origHook := permissionTimeout, onPermissionTimeout
+			permissionTimeout = 20 * time.Millisecond
+			t.Cleanup(func() { permissionTimeout, onPermissionTimeout = origTimeout, origHook })
+			e := newInteractiveSendEnv(t, "waiting", true)
+			fired := make(chan struct{}, 1)
+			onPermissionTimeout = func(sessionID string) {
+				tc.remove(e, e.s.permissions.Get(sessionID))
+				fired <- struct{}{}
+			}
+			_, done := e.startPermissionLongPoll(t)
+
+			var rec *httptest.ResponseRecorder
+			select {
+			case rec = <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("long-poll did not end at the deadline")
+			}
+			select {
+			case <-fired:
+			default:
+				t.Fatal("timeout branch never ran")
+			}
+			var body map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("hook response %q: %v", rec.Body.String(), err)
+			}
+			for k, v := range tc.wantBody {
+				if body[k] != v {
+					t.Errorf("hook response = %v, want %v", body, tc.wantBody)
+					break
+				}
+			}
+			if got := e.harnessCauses(t); len(got) != len(tc.wantCauses) {
+				t.Errorf("harness_interrupt causes = %v, want none (no permission_timeout notice)", got)
+			}
+			sess, err := e.s.store.GetSession(e.id)
+			if err != nil || sess == nil {
+				t.Fatalf("session: %v", err)
+			}
+			if sess.ActivityState != "input_needed" {
+				t.Errorf("activity_state = %q, want input_needed left as is by the timeout branch", sess.ActivityState)
+			}
+		})
+	}
+}
