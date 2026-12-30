@@ -1384,6 +1384,7 @@ func TestHarnessCauseValues(t *testing.T) {
 		CauseStopButton:        "stop_button",
 		CausePermissionTimeout: "permission_timeout",
 		CauseWorkflowCancel:    "workflow_cancel",
+		CauseWorkflowTimeout:   "workflow_timeout",
 	}
 	for c, s := range want {
 		if string(c) != s {
