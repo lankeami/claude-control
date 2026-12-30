@@ -43,6 +43,7 @@ type MockManager struct {
 	SentKeyTimes              []time.Time // wall-clock time of each SendKeys call, parallel to SentKeys
 	InterruptInteractiveCalls int
 	InterruptCauses           []managed.HarnessCause // causes passed to InterruptInteractiveWithCause, in order
+	pendingHarness            map[string]managed.HarnessCause
 	TouchInteractiveCalls     int
 	OnEnsureInteractive       func(sessionID string, opts managed.InteractiveOpts) (*managed.InteractiveProc, error)
 	OnSendPrompt              func(sessionID, text string) error
@@ -229,7 +230,23 @@ func (m *MockManager) InterruptInteractiveWithCause(sessionID string, cause mana
 	defer m.mu.Unlock()
 	m.InterruptInteractiveCalls++
 	m.InterruptCauses = append(m.InterruptCauses, cause)
+	if m.pendingHarness == nil {
+		m.pendingHarness = make(map[string]managed.HarnessCause)
+	}
+	m.pendingHarness[sessionID] = cause
 	return nil
+}
+
+// ConsumeHarnessInterrupt returns and clears the session's pending harness
+// interrupt cause, mirroring managed.Manager.
+func (m *MockManager) ConsumeHarnessInterrupt(sessionID string) (managed.HarnessCause, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cause, ok := m.pendingHarness[sessionID]
+	if ok {
+		delete(m.pendingHarness, sessionID)
+	}
+	return cause, ok
 }
 
 func (m *MockManager) InterruptCausesCopy() []managed.HarnessCause {

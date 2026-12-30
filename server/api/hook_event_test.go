@@ -1,12 +1,15 @@
 package api
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jaychinthrajah/claude-controller/server/managed"
 )
 
 func postHookEvent(ts *httptest.Server, sessionID, body string) (*http.Response, error) {
@@ -305,5 +308,79 @@ func TestHookEventSessionStartSetsInitialized(t *testing.T) {
 	updated, _ := store.GetSessionByID(sess.ID)
 	if !updated.Initialized {
 		t.Fatal("session_start must mark the session initialized (CLI session now exists; next spawn must --resume)")
+	}
+}
+
+type hookAdditionalContext struct {
+	HookSpecificOutput *struct {
+		HookEventName     string `json:"hookEventName"`
+		AdditionalContext string `json:"additionalContext"`
+	} `json:"hookSpecificOutput"`
+}
+
+func postHookEventDecode(t *testing.T, ts *httptest.Server, sessionID, body string) hookAdditionalContext {
+	t.Helper()
+	resp, err := postHookEvent(ts, sessionID, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%s: status = %d body=%s", body, resp.StatusCode, raw)
+	}
+	var out hookAdditionalContext
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("%s: decode %q: %v", body, raw, err)
+	}
+	return out
+}
+
+// TestHarnessInterruptAdditionalContext: once a controller-originated
+// interrupt is pending, the next UserPromptSubmit hook-event response carries
+// additionalContext telling the model the rejection/interrupt came from the
+// claude-controller harness (with its cause), not the user. It is delivered
+// exactly once and never when no harness interrupt occurred.
+func TestHarnessInterruptAdditionalContext(t *testing.T) {
+	ts, store, mock := setupMockTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/hook-harness", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.SetInteractiveRunning(sess.ID, true)
+
+	// No harness interrupt: nothing injected.
+	for _, ev := range []string{`{"event":"user_prompt_submit"}`, `{"event":"stop"}`} {
+		if out := postHookEventDecode(t, ts, sess.ID, ev); out.HookSpecificOutput != nil {
+			t.Fatalf("%s without harness interrupt injected context: %+v", ev, *out.HookSpecificOutput)
+		}
+	}
+
+	if err := mock.InterruptInteractiveWithCause(sess.ID, managed.CauseTurnLimit); err != nil {
+		t.Fatal(err)
+	}
+
+	// Stop cannot carry additionalContext; it must not swallow the cause.
+	if out := postHookEventDecode(t, ts, sess.ID, `{"event":"stop"}`); out.HookSpecificOutput != nil {
+		t.Fatalf("stop injected context: %+v", *out.HookSpecificOutput)
+	}
+
+	out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`)
+	if out.HookSpecificOutput == nil {
+		t.Fatal("user_prompt_submit after harness interrupt: no hookSpecificOutput")
+	}
+	if out.HookSpecificOutput.HookEventName != "UserPromptSubmit" {
+		t.Errorf("hookEventName = %q", out.HookSpecificOutput.HookEventName)
+	}
+	ctx := strings.ToLower(out.HookSpecificOutput.AdditionalContext)
+	for _, want := range []string{"claude-controller", "harness", "turn limit", "not the user", "check with the user"} {
+		if !strings.Contains(ctx, want) {
+			t.Errorf("additionalContext missing %q: %s", want, out.HookSpecificOutput.AdditionalContext)
+		}
+	}
+
+	// Delivered once only.
+	if out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`); out.HookSpecificOutput != nil {
+		t.Fatalf("harness context delivered twice: %+v", *out.HookSpecificOutput)
 	}
 }
