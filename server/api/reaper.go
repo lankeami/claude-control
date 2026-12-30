@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -17,7 +18,10 @@ import (
 //     transcript or task-output mtime, so sessions with in-flight background
 //     work are not reaped; and
 //   - a reap callback that records every reap as a durable `system` message
-//     row in that session's history, naming the session and idle duration.
+//     row in that session's history, naming the session and idle duration,
+//     resets activity_state to idle (issue #390), and broadcasts a
+//     {"type":"system","reaped":true,"session_id":...,"idle_seconds":...}
+//     event so the UI can tell the user the session was closed.
 //
 // The managed package stays free of DB imports; main.go calls this before
 // Manager.StartReaper.
@@ -40,5 +44,19 @@ func WireReaper(mgr *managed.Manager, store *db.Store) {
 		if _, err := store.CreateMessage(sessionID, "system", content, 0); err != nil {
 			log.Printf("failed to record reap for session %s: %v", sessionID, err)
 		}
+		if err := store.UpdateActivityState(sessionID, "idle"); err != nil {
+			log.Printf("failed to reset activity_state for reaped session %s: %v", sessionID, err)
+		}
+		evt, err := json.Marshal(struct {
+			Type        string `json:"type"`
+			Reaped      bool   `json:"reaped"`
+			SessionID   string `json:"session_id"`
+			IdleSeconds int64  `json:"idle_seconds"`
+		}{"system", true, sessionID, int64(idleFor.Round(time.Second) / time.Second)})
+		if err != nil {
+			log.Printf("failed to encode reap event for session %s: %v", sessionID, err)
+			return
+		}
+		mgr.GetBroadcaster(sessionID).Send(string(evt))
 	})
 }
