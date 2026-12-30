@@ -322,9 +322,9 @@ func TestReapBroadcastsEvenWhenStoreWritesFail(t *testing.T) {
 	}
 }
 
-// Issue #416: a controller-initiated shutdown other than a reap (kill, clear,
-// resume, delete, server shutdown) must still leave a durable row naming the
-// cause.
+// Issue #416: a controller-initiated shutdown other than a reap whose
+// conversation survives it (kill, server shutdown) must leave a durable row
+// naming the cause.
 func TestShutdownCallbackInsertsSystemMessage(t *testing.T) {
 	store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

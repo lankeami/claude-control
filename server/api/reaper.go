@@ -60,12 +60,14 @@ func WireReaper(mgr *managed.Manager, store *db.Store) {
 	})
 
 	// Every other controller-initiated shutdown is logged by the Manager
-	// with its cause (issue #416). Kill, resume and server shutdown also
-	// leave a durable row. Clear and delete do not: the handler erases the
+	// with its cause (issue #416). Kill and server shutdown also leave a
+	// durable row. Clear, delete and resume do not: the handler erases the
 	// conversation right after the teardown (clear sets cleared_at, delete
-	// removes the session), so those causes survive only in the server log.
+	// removes the session, resume deletes every message row), so those
+	// causes survive only in the server log.
 	mgr.SetShutdownCallback(func(sessionID, reason string, shutdownErr error) {
-		if reason == managed.ShutdownReasonClear || reason == managed.ShutdownReasonDelete {
+		switch reason {
+		case managed.ShutdownReasonClear, managed.ShutdownReasonDelete, managed.ShutdownReasonResume:
 			return
 		}
 		if _, err := store.CreateMessage(sessionID, "system", shutdownNoticeText(sessionID, reason, shutdownErr), 0); err != nil {
