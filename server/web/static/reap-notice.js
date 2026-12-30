@@ -30,6 +30,26 @@ export function reapNoticeText(evt) {
   return `Session closed after ${idle} - your next message will resume it${who}`;
 }
 
+/**
+ * Applies a reap SSE event to the UI state: marks the reaped session (by
+ * session_id, falling back to selectedId) idle in `sessions` and returns the
+ * system chat message to push, or null for any non-reap event.
+ */
+export function applyReapEvent(sessions, selectedId, evt, timestamp) {
+  const content = reapNoticeText(evt);
+  if (!content) return null;
+  const targetId = evt.session_id || selectedId;
+  const sess = (sessions || []).find(s => s && s.id === targetId);
+  if (sess) sess.activity_state = 'idle';
+  return {
+    role: 'system',
+    content,
+    msg_type: 'text',
+    timestamp: timestamp || new Date().toISOString(),
+  };
+}
+
 if (typeof window !== 'undefined') {
   window._ccReapNoticeText = reapNoticeText;
+  window._ccApplyReapEvent = applyReapEvent;
 }

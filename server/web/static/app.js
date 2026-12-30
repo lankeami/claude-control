@@ -2671,16 +2671,9 @@ document.addEventListener('alpine:init', () => {
           } else if (data.type === 'system' && data.reaped === true) {
             // Idle reaper closed the process (issue #390). The next message
             // respawns it with --resume, so tell the user and mark it idle.
-            const reapText = (window._ccReapNoticeText || (() => null))(data);
-            if (reapText) {
-              this.chatMessages.push({
-                role: 'system',
-                content: reapText,
-                msg_type: 'text',
-                timestamp: new Date().toISOString()
-              });
-              const reapedSess = (this.sessions || []).find(s => s.id === (data.session_id || this.selectedSessionId));
-              if (reapedSess) reapedSess.activity_state = 'idle';
+            const reapMsg = (window._ccApplyReapEvent || (() => null))(this.sessions, this.selectedSessionId, data);
+            if (reapMsg) {
+              this.chatMessages.push(reapMsg);
               this.$nextTick(() => this.scrollToBottom());
             }
           }
