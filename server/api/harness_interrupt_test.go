@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jaychinthrajah/claude-controller/server/db"
+	"github.com/jaychinthrajah/claude-controller/server/managed"
 )
 
 // TestHarnessInterruptEvent: every interrupt the controller itself originates
@@ -208,4 +209,64 @@ wait:
 	}
 
 	mock.SignalStop(sess.ID)
+}
+
+// TestWorkflowAgentInterruptRecordsHarnessEvent: cancelling a workflow agent
+// through POST /api/workflows/{run}/agents/{agent}/interrupt is a
+// workflow_cancel harness interrupt like interruptManagedSession, so it must
+// persist a harness_interrupt row and stream the SSE event too.
+func TestWorkflowAgentInterruptRecordsHarnessEvent(t *testing.T) {
+	old := managed.InterruptStatusTimeout
+	managed.InterruptStatusTimeout = 50 * time.Millisecond
+	defer func() { managed.InterruptStatusTimeout = old }()
+
+	ts, s, mock, _ := setupInterruptTest(t)
+	sess, err := s.store.CreateManagedSession("/tmp/harness-wf", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := `{"type":"workflow_run","run_id":"run2","status":"running","agents":[{"id":"a-run","status":"running"}]}`
+	s.workflowRuns.Store(sess.ID, &sessionWorkflowRuns{
+		order:  []string{"run2"},
+		latest: map[string]string{"run2": snap},
+	})
+	mock.SetInteractiveRunning(sess.ID, true)
+
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+
+	resp := postInterrupt(t, ts, "run2", "a-run", `{"reason":"User triggered"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	var sawEvent bool
+	timeout := time.After(time.Second)
+wait:
+	for {
+		select {
+		case msg := <-ch:
+			var obj map[string]any
+			if json.Unmarshal([]byte(msg), &obj) == nil && obj["type"] == "harness_interrupt" && obj["cause"] == string(managed.CauseWorkflowCancel) {
+				sawEvent = true
+				break wait
+			}
+		case <-timeout:
+			break wait
+		}
+	}
+	if !sawEvent {
+		t.Error("no harness_interrupt workflow_cancel SSE event")
+	}
+	msgs, _ := s.store.ListMessages(sess.ID)
+	n := 0
+	for _, m := range msgs {
+		if m.Role == "harness_interrupt" && strings.Contains(m.Content, string(managed.CauseWorkflowCancel)) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("persisted workflow_cancel harness_interrupt rows = %d, want 1", n)
+	}
 }
