@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/jaychinthrajah/claude-controller/server/managed"
 )
 
 // handleHookEvent receives turn-lifecycle signals from the hook-signal
@@ -55,7 +57,24 @@ func (s *Server) handleHookEvent(w http.ResponseWriter, r *http.Request) {
 			s.manager.SetTranscript(sessionID, req.TranscriptPath)
 		}
 	case "stop":
+		// Stop hooks cannot carry additionalContext, so a pending harness
+		// interrupt cause is left for the next UserPromptSubmit.
 		s.manager.SignalStop(sessionID)
+	case "user_prompt_submit":
+		// Label a pending controller-originated interrupt for the model so
+		// the CLI's "user does not want to proceed" text is not read as a
+		// user decision. Delivered once, then cleared.
+		if cause, ok := s.manager.ConsumeHarnessInterrupt(sessionID); ok {
+			out, _ := json.Marshal(map[string]any{
+				"hookSpecificOutput": map[string]any{
+					"hookEventName":     "UserPromptSubmit",
+					"additionalContext": managed.HarnessInterruptContext(cause),
+				},
+			})
+			w.Header().Set("Content-Type", "application/json")
+			w.Write(out)
+			return
+		}
 	case "question":
 		// PreToolUse hook for AskUserQuestion — the only real-time signal,
 		// since the CLI doesn't flush the transcript entry until the question

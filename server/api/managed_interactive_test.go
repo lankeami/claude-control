@@ -182,6 +182,9 @@ func TestInteractiveMaxTurnsInterruptsAndAutoContinues(t *testing.T) {
 	if mock.InterruptInteractiveCount() != 1 {
 		t.Fatalf("InterruptInteractive calls = %d, want 1", mock.InterruptInteractiveCount())
 	}
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+		t.Fatalf("harness interrupt causes = %v, want [%s]", c, managed.CauseTurnLimit)
+	}
 
 	// No Stop hook arrives (interrupt) — the ESC fallback timer should end
 	// the turn, then auto-continue should type the continuation prompt.
@@ -476,6 +479,7 @@ func TestInterruptRoutesToInteractive(t *testing.T) {
 		t.Fatal(err)
 	}
 	mock.SetInteractiveRunning(sess.ID, true)
+	store.UpdateActivityState(sess.ID, "working")
 
 	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/interrupt", nil)
 	req.Header.Set("Authorization", "Bearer test-api-key")
@@ -489,6 +493,9 @@ func TestInterruptRoutesToInteractive(t *testing.T) {
 	}
 	if mock.InterruptInteractiveCount() != 1 {
 		t.Fatalf("InterruptInteractive calls = %d", mock.InterruptInteractiveCount())
+	}
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseStopButton {
+		t.Fatalf("harness interrupt causes = %v, want [%s]", c, managed.CauseStopButton)
 	}
 }
 
@@ -1637,5 +1644,162 @@ func TestSendMessageInteractiveMarksRequestBeforeStateWrites(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("handler never called MarkInteractiveRequest")
+	}
+}
+
+// TestHarnessInterruptCauseStaysPendingAcrossStop: a controller interrupt's
+// cause survives the Stop hook (which cannot carry additionalContext) and
+// stays pending for the next UserPromptSubmit; the Stop by itself does not
+// make the controller type a follow-up prompt. The Stop goes through the real
+// hook-event endpoint and the cause is read back through a real
+// user_prompt_submit response, so the handler (not just the mock's map) is
+// covered. It does not cover the max-turns auto-continue path, which
+// TestInteractiveMaxTurnsInterrupts does.
+func TestHarnessInterruptCauseStaysPendingAcrossStop(t *testing.T) {
+	for _, cause := range []managed.HarnessCause{
+		managed.CauseStopButton,
+		managed.CauseTurnLimit,
+	} {
+		t.Run(string(cause), func(t *testing.T) {
+			ts, store, mock := setupInteractiveTestServer(t)
+			sess, err := store.CreateManagedSession("/tmp/int-harness-"+string(cause), `["Bash"]`, 50, 5.0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := sendMessage(ts, sess.ID, "run the build")
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			waitForTranscriptFn(t, mock, sess.ID)
+			deadline := time.Now().Add(2 * time.Second)
+			for time.Now().Before(deadline) && len(mock.SentPromptsCopy()) == 0 {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if cause == managed.CauseStopButton {
+				// The real stop button endpoint, mid-turn.
+				req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/interrupt", nil)
+				req.Header.Set("Authorization", "Bearer test-api-key")
+				r, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.Body.Close()
+				if r.StatusCode != http.StatusOK {
+					t.Fatalf("interrupt status = %d", r.StatusCode)
+				}
+			} else if err := mock.InterruptInteractiveWithCause(sess.ID, cause); err != nil {
+				t.Fatal(err)
+			}
+			b := mock.GetBroadcaster(sess.ID)
+			doneCh := b.Subscribe()
+			defer b.Unsubscribe(doneCh)
+			if out := postHookEventDecode(t, ts, sess.ID, `{"event":"stop"}`); out.HookSpecificOutput != nil {
+				t.Fatalf("stop injected context: %+v", *out.HookSpecificOutput)
+			}
+			// finishInteractiveTurn sets "waiting" and then sends "done" only
+			// after the turn loop has stopped for good; an auto-continue
+			// follow-up is typed inside that loop, before it gets there. So
+			// once "done" arrives no follow-up prompt can still be coming.
+			waitForDone(t, doneCh)
+			pollActivityState(t, store, sess.ID, "waiting", 2*time.Second)
+			if p := mock.SentPromptsCopy(); len(p) != 1 {
+				t.Fatalf("prompts = %v, want no follow-up typed after the Stop", p)
+			}
+			out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`)
+			if out.HookSpecificOutput == nil {
+				t.Fatalf("%s cause must stay pending for UserPromptSubmit: no hookSpecificOutput", cause)
+			}
+			if !strings.Contains(out.HookSpecificOutput.AdditionalContext, "cause: "+string(cause)) {
+				t.Errorf("additionalContext does not name cause %s: %s", cause, out.HookSpecificOutput.AdditionalContext)
+			}
+		})
+	}
+}
+
+// TestStopButtonWhileIdleRecordsNoCause: pressing Stop when no turn is
+// running still sends ESC, but must not leave a "do not retry" harness cause
+// that would be attached to the next, unrelated prompt (#410 review round 2).
+func TestStopButtonWhileIdleRecordsNoCause(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-idle-stop", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.SetInteractiveRunning(sess.ID, true)
+	for _, state := range []string{"idle", "waiting"} {
+		store.UpdateActivityState(sess.ID, state)
+		req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/interrupt", nil)
+		req.Header.Set("Authorization", "Bearer test-api-key")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status = %d", state, resp.StatusCode)
+		}
+	}
+	if mock.InterruptInteractiveCount() != 2 {
+		t.Fatalf("InterruptInteractive calls = %d, want 2 (ESC still sent)", mock.InterruptInteractiveCount())
+	}
+	if c := mock.InterruptCausesCopy(); len(c) != 0 {
+		t.Fatalf("harness causes = %v, want none while idle", c)
+	}
+	if c, ok := mock.ConsumeHarnessInterrupt(sess.ID); ok {
+		t.Fatalf("pending cause %q left by an idle stop", c)
+	}
+	msgs, _ := store.ListMessages(sess.ID)
+	for _, m := range msgs {
+		if m.Role == "harness_interrupt" {
+			t.Fatalf("idle stop persisted a harness_interrupt row: %q", m.Content)
+		}
+	}
+}
+
+// waitForDone blocks until the session stream carries a {"type":"done"} event.
+func waitForDone(t *testing.T, ch <-chan string) {
+	t.Helper()
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case msg := <-ch:
+			if strings.Contains(msg, `"type":"done"`) {
+				return
+			}
+		case <-timeout:
+			t.Fatal("no done event: the turn loop never finished")
+		}
+	}
+}
+
+// TestSessionTurnActive covers every branch of the gate that decides whether
+// a controller ESC records a harness cause (#410 review round 4).
+func TestSessionTurnActive(t *testing.T) {
+	_, store, mock := setupInteractiveTestServer(t)
+	s := &Server{store: store, manager: mock, permissions: NewPermissionManager(), pendingQuestions: NewPendingQuestionManager()}
+	sess, err := store.CreateManagedSession("/tmp/turn-active", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		state string
+		want  bool
+	}{
+		{"working", true},
+		{"input_needed", true}, // no pending permission entry
+		{"waiting", false},
+		{"idle", false},
+	}
+	for _, tc := range cases {
+		if err := store.UpdateActivityState(sess.ID, tc.state); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.sessionTurnActive(sess.ID); got != tc.want {
+			t.Errorf("activity_state %q: sessionTurnActive = %v, want %v", tc.state, got, tc.want)
+		}
+	}
+	if s.sessionTurnActive("no-such-session") {
+		t.Error("unknown session id: sessionTurnActive = true, want false")
 	}
 }

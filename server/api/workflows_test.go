@@ -226,7 +226,17 @@ func TestInterruptEndpoint(t *testing.T) {
 	defer func() { managed.InterruptStatusTimeout = old }()
 
 	t.Run("200 success, soft timeout still 200", func(t *testing.T) {
-		ts, _, mock, sid := setupInterruptTest(t)
+		ts, s, mock, _ := setupInterruptTest(t)
+		// A real session with a running turn, so the cancel is labeled (an
+		// idle or unknown session records no cause).
+		sess, err := s.store.CreateManagedSession("/tmp/wf-interrupt", `["Bash"]`, 50, 5.0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sid := sess.ID
+		v, _ := s.workflowRuns.LoadAndDelete("sess1")
+		s.workflowRuns.Store(sid, v)
+		s.store.UpdateActivityState(sid, "working")
 		mock.SetInteractiveRunning(sid, true)
 		resp := postInterrupt(t, ts, "run1", "a-run", `{"reason":"User triggered"}`)
 		if resp.StatusCode != http.StatusOK {
@@ -244,6 +254,9 @@ func TestInterruptEndpoint(t *testing.T) {
 		}
 		if mock.InterruptInteractiveCount() != 1 {
 			t.Errorf("expected 1 ESC, got %d", mock.InterruptInteractiveCount())
+		}
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseWorkflowCancel {
+			t.Errorf("harness interrupt causes = %v, want [%s]", c, managed.CauseWorkflowCancel)
 		}
 	})
 
@@ -420,5 +433,93 @@ func TestGetWorkflowTranscriptParseErrors(t *testing.T) {
 	}
 	if len(res.ToolCalls) != 1 {
 		t.Errorf("valid lines should still parse, tool calls = %d", len(res.ToolCalls))
+	}
+}
+
+// The workflow engine's cancel path interrupts the session through
+// interruptManagedSession; the ESC must be labeled as a harness interrupt.
+func TestInterruptManagedSessionLabelsWorkflowCancel(t *testing.T) {
+	for _, cause := range []managed.HarnessCause{managed.CauseWorkflowCancel, managed.CauseWorkflowTimeout} {
+		t.Run(string(cause), func(t *testing.T) {
+			_, s, mock, _ := setupInterruptTest(t)
+			sess, err := s.store.CreateManagedSession("/tmp/wf-label-"+string(cause), `["Bash"]`, 50, 5.0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.store.UpdateActivityState(sess.ID, "working")
+			mock.SetInteractiveRunning(sess.ID, true)
+			b := mock.GetBroadcaster(sess.ID)
+			ch := b.Subscribe()
+			defer b.Unsubscribe(ch)
+
+			if err := s.interruptManagedSession(sess.ID, cause); err != nil {
+				t.Fatal(err)
+			}
+			if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != cause {
+				t.Fatalf("harness interrupt causes = %v, want [%s]", c, cause)
+			}
+			var sawEvent bool
+			timeout := time.After(time.Second)
+		wait:
+			for {
+				select {
+				case msg := <-ch:
+					var obj map[string]any
+					if json.Unmarshal([]byte(msg), &obj) == nil && obj["type"] == "harness_interrupt" && obj["cause"] == string(cause) {
+						sawEvent = true
+						break wait
+					}
+				case <-timeout:
+					break wait
+				}
+			}
+			if !sawEvent {
+				t.Errorf("no harness_interrupt %s SSE event", cause)
+			}
+			msgs, _ := s.store.ListMessages(sess.ID)
+			n := 0
+			for _, m := range msgs {
+				var row struct{ Cause string }
+				if m.Role == "harness_interrupt" && json.Unmarshal([]byte(m.Content), &row) == nil && row.Cause == string(cause) {
+					n++
+				}
+			}
+			if n != 1 {
+				t.Errorf("persisted %s harness_interrupt rows = %d, want 1", cause, n)
+			}
+		})
+	}
+}
+
+// TestInterruptManagedSessionIdleRecordsNoCause: when the workflow engine
+// interrupts a session that has no turn running, the ESC is still sent but no
+// harness cause, row or SSE event is recorded, so a sticky workflow_cancel
+// cannot attach itself to the next, unrelated prompt (#410 review).
+func TestInterruptManagedSessionIdleRecordsNoCause(t *testing.T) {
+	for _, cause := range []managed.HarnessCause{managed.CauseWorkflowCancel, managed.CauseWorkflowTimeout} {
+		t.Run(string(cause), func(t *testing.T) {
+			_, s, mock, _ := setupInterruptTest(t)
+			sess, err := s.store.CreateManagedSession("/tmp/wf-idle-"+string(cause), `["Bash"]`, 50, 5.0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.store.UpdateActivityState(sess.ID, "waiting")
+			mock.SetInteractiveRunning(sess.ID, true)
+			if err := s.interruptManagedSession(sess.ID, cause); err != nil {
+				t.Fatal(err)
+			}
+			if n := mock.InterruptInteractiveCount(); n != 1 {
+				t.Fatalf("InterruptInteractive calls = %d, want 1 (ESC still sent)", n)
+			}
+			if c := mock.InterruptCausesCopy(); len(c) != 0 {
+				t.Fatalf("harness causes = %v, want none while idle", c)
+			}
+			msgs, _ := s.store.ListMessages(sess.ID)
+			for _, m := range msgs {
+				if m.Role == "harness_interrupt" {
+					t.Fatalf("idle interrupt persisted a harness_interrupt row: %q", m.Content)
+				}
+			}
+		})
 	}
 }

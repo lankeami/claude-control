@@ -42,12 +42,18 @@ type MockManager struct {
 	SentKeys                  []string
 	SentKeyTimes              []time.Time // wall-clock time of each SendKeys call, parallel to SentKeys
 	InterruptInteractiveCalls int
+	InterruptCauses           []managed.HarnessCause // causes passed to InterruptInteractiveWithCause, in order
+	pendingHarness            map[string]managed.HarnessCause
 	TouchInteractiveCalls     int
 	OnEnsureInteractive       func(sessionID string, opts managed.InteractiveOpts) (*managed.InteractiveProc, error)
 	OnSendPrompt              func(sessionID, text string) error
 	OnSendKeys                func(sessionID, seq string) error
 	OnShutdownInteractive     func(sessionID string, timeout time.Duration) error
 	OnMarkInteractiveRequest  func(sessionID string)
+	// OnInterruptInteractiveWithCause, when set, can fail the ESC like the
+	// real Manager does for a session with no process; on error nothing is
+	// counted or recorded.
+	OnInterruptInteractiveWithCause func(sessionID string, cause managed.HarnessCause) error
 }
 
 func NewMockManager() *MockManager {
@@ -219,6 +225,51 @@ func (m *MockManager) InterruptInteractive(sessionID string) error {
 	defer m.mu.Unlock()
 	m.InterruptInteractiveCalls++
 	return nil
+}
+
+// InterruptInteractiveWithCause counts as an InterruptInteractive call and
+// records the harness cause.
+func (m *MockManager) InterruptInteractiveWithCause(sessionID string, cause managed.HarnessCause) error {
+	m.mu.Lock()
+	hook := m.OnInterruptInteractiveWithCause
+	m.mu.Unlock()
+	if hook != nil {
+		if err := hook(sessionID, cause); err != nil {
+			return err
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.InterruptInteractiveCalls++
+	m.InterruptCauses = append(m.InterruptCauses, cause)
+	if m.pendingHarness == nil {
+		m.pendingHarness = make(map[string]managed.HarnessCause)
+	}
+	// Same sticky-stop rule as managed.Manager (shared, not copied): a
+	// pending user-initiated stop is not overwritten by a later automatic cause.
+	if prev, ok := m.pendingHarness[sessionID]; ok && !cause.ReplacesPending(prev) {
+		return nil
+	}
+	m.pendingHarness[sessionID] = cause
+	return nil
+}
+
+// ConsumeHarnessInterrupt returns and clears the session's pending harness
+// interrupt cause, mirroring managed.Manager.
+func (m *MockManager) ConsumeHarnessInterrupt(sessionID string) (managed.HarnessCause, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cause, ok := m.pendingHarness[sessionID]
+	if ok {
+		delete(m.pendingHarness, sessionID)
+	}
+	return cause, ok
+}
+
+func (m *MockManager) InterruptCausesCopy() []managed.HarnessCause {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]managed.HarnessCause{}, m.InterruptCauses...)
 }
 
 func (m *MockManager) InterruptInteractiveCount() int {

@@ -176,3 +176,173 @@ func TestPermissionPendingEndpoint(t *testing.T) {
 		t.Errorf("expected pending=false, got %v", result["pending"])
 	}
 }
+
+// postPermissionRequest issues a permission-request long-poll in the
+// background and delivers the decoded response body.
+func postPermissionRequest(t *testing.T, url, sessionID string) <-chan map[string]interface{} {
+	t.Helper()
+	ch := make(chan map[string]interface{}, 1)
+	go func() {
+		body := `{"tool_name":"Bash","description":"Run echo hello","input":{"command":"echo hello"}}`
+		req, _ := http.NewRequest("POST", url+"/api/sessions/"+sessionID+"/permission-request", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer test-api-key")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			ch <- map[string]interface{}{"error": err.Error()}
+			return
+		}
+		defer resp.Body.Close()
+		var respBody map[string]interface{}
+		json.NewDecoder(resp.Body).Decode(&respBody)
+		ch <- respBody
+	}()
+	return ch
+}
+
+// A timed-out permission request is denied by the claude-controller harness,
+// not the user: the relay response must say so explicitly (issue #410).
+func TestPermissionTimeoutHarnessDeny(t *testing.T) {
+	orig := permissionTimeout
+	permissionTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { permissionTimeout = orig })
+
+	ts, store, mock := setupMockTestServer(t)
+
+	sess, _ := store.CreateManagedSession("/tmp/test", `["Read"]`, 50, 5.0, 0)
+	b := mock.GetBroadcaster(sess.ID)
+	sse := b.Subscribe()
+	defer b.Unsubscribe(sse)
+	ch := postPermissionRequest(t, ts.URL, sess.ID)
+
+	select {
+	case body := <-ch:
+		if body["decision"] != "deny" {
+			t.Errorf("decision=%v, want deny (body=%v)", body["decision"], body)
+		}
+		if body["source"] != "harness" {
+			t.Errorf("source=%v, want harness (body=%v)", body["source"], body)
+		}
+		if body["reason"] != "permission_timeout" {
+			t.Errorf("reason=%v, want permission_timeout (body=%v)", body["reason"], body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("permission-request did not time out")
+	}
+
+	// The web UI must learn the controller denied it: one persisted
+	// harness_interrupt row and one SSE event, both with cause
+	// permission_timeout (#410 review round 3).
+	msgs, _ := store.ListMessages(sess.ID)
+	rows := 0
+	for _, m := range msgs {
+		if m.Role != "harness_interrupt" {
+			continue
+		}
+		rows++
+		var content map[string]string
+		if err := json.Unmarshal([]byte(m.Content), &content); err != nil || content["cause"] != "permission_timeout" {
+			t.Errorf("harness_interrupt row = %q, want cause permission_timeout", m.Content)
+		}
+		// No ESC was sent; one tool call was denied, so the row must not
+		// call it an interrupt (#410 review round 4).
+		if !strings.HasPrefix(content["message"], "Denied by the claude-controller harness (permission_timeout)") {
+			t.Errorf("harness_interrupt message = %q, want it to say the call was denied, not interrupted", content["message"])
+		}
+	}
+	if rows != 1 {
+		t.Errorf("harness_interrupt rows = %d, want 1", rows)
+	}
+	events := 0
+	deadline := time.After(time.Second)
+drain:
+	for {
+		select {
+		case raw := <-sse:
+			var ev map[string]interface{}
+			if json.Unmarshal([]byte(raw), &ev) == nil && ev["type"] == "harness_interrupt" {
+				events++
+				if ev["cause"] != "permission_timeout" {
+					t.Errorf("harness_interrupt event cause = %v, want permission_timeout", ev["cause"])
+				}
+			}
+		case <-deadline:
+			break drain
+		}
+	}
+	if events != 1 {
+		t.Errorf("harness_interrupt SSE events = %d, want 1", events)
+	}
+	// A permission timeout is answered through the hook's labeled deny: no
+	// ESC is sent and no UserPromptSubmit cause is left pending.
+	if n := mock.InterruptInteractiveCount(); n != 0 {
+		t.Errorf("InterruptInteractive calls = %d, want 0", n)
+	}
+	if c := mock.InterruptCausesCopy(); len(c) != 0 {
+		t.Errorf("harness interrupt causes = %v, want none", c)
+	}
+	if c, ok := mock.ConsumeHarnessInterrupt(sess.ID); ok {
+		t.Errorf("pending harness cause %q after a permission timeout, want none", c)
+	}
+}
+
+// An explicit Deny from the web UI card stays labeled as a user decision.
+func TestPermissionDenyUserSource(t *testing.T) {
+	ts, store := setupTestServer(t)
+	defer ts.Close()
+	defer store.Close()
+
+	sess, _ := store.CreateManagedSession("/tmp/test", `["Read"]`, 50, 5.0, 0)
+	ch := postPermissionRequest(t, ts.URL, sess.ID)
+
+	waitPermissionPending(t, ts.URL, sess.ID)
+
+	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/permission-respond", strings.NewReader(`{"decision":"deny"}`))
+	req.Header.Set("Authorization", "Bearer test-api-key")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("respond status=%d, want 200", resp.StatusCode)
+	}
+
+	select {
+	case body := <-ch:
+		if body["decision"] != "deny" {
+			t.Errorf("decision=%v, want deny (body=%v)", body["decision"], body)
+		}
+		if body["source"] != "user" {
+			t.Errorf("source=%v, want user (body=%v)", body["source"], body)
+		}
+		if body["reason"] != nil {
+			t.Errorf("user deny should carry no harness reason, got %v", body["reason"])
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("permission-request did not complete after respond")
+	}
+}
+
+// waitPermissionPending polls GET /pending-permission until the long-poll
+// request is registered, instead of assuming a fixed sleep is long enough.
+func waitPermissionPending(t *testing.T, baseURL, sessionID string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		req, _ := http.NewRequest("GET", baseURL+"/api/sessions/"+sessionID+"/pending-permission", nil)
+		req.Header.Set("Authorization", "Bearer test-api-key")
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			var body map[string]interface{}
+			json.NewDecoder(resp.Body).Decode(&body)
+			resp.Body.Close()
+			if body["pending"] == true {
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("permission request never became pending")
+}

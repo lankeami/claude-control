@@ -300,6 +300,52 @@ func TestSendKeysWritesRaw(t *testing.T) {
 	}
 }
 
+func TestHarnessInterruptRecordsCause(t *testing.T) {
+	m := newTestManager("cat")
+	_, err := m.EnsureInteractive("s-harness", InteractiveOpts{CWD: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.ShutdownInteractive("s-harness", time.Second)
+
+	if cause, ok := m.PendingHarnessInterrupt("s-harness"); ok {
+		t.Fatalf("expected no pending harness interrupt before interrupting, got %q", cause)
+	}
+
+	// A plain (user-originated) interrupt must not record a harness cause.
+	if err := m.InterruptInteractive("s-harness"); err != nil {
+		t.Fatal(err)
+	}
+	if cause, ok := m.PendingHarnessInterrupt("s-harness"); ok {
+		t.Fatalf("plain interrupt recorded a harness cause %q", cause)
+	}
+
+	if err := m.InterruptInteractiveWithCause("s-harness", CauseTurnLimit); err != nil {
+		t.Fatal(err)
+	}
+	cause, ok := m.PendingHarnessInterrupt("s-harness")
+	if !ok || cause != CauseTurnLimit {
+		t.Fatalf("PendingHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, CauseTurnLimit)
+	}
+
+	// Consuming returns the cause once and clears it.
+	cause, ok = m.ConsumeHarnessInterrupt("s-harness")
+	if !ok || cause != CauseTurnLimit {
+		t.Fatalf("ConsumeHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, CauseTurnLimit)
+	}
+	if cause, ok := m.PendingHarnessInterrupt("s-harness"); ok {
+		t.Fatalf("cause still pending after consume: %q", cause)
+	}
+
+	// No process: the interrupt fails and no cause is recorded.
+	if err := m.InterruptInteractiveWithCause("no-such-session", CauseStopButton); err == nil {
+		t.Fatal("expected error interrupting a session with no process")
+	}
+	if cause, ok := m.PendingHarnessInterrupt("no-such-session"); ok {
+		t.Fatalf("failed interrupt recorded a harness cause %q", cause)
+	}
+}
+
 func TestSignalStopDelivers(t *testing.T) {
 	m := newTestManager("cat")
 	_, err := m.EnsureInteractive("s4", InteractiveOpts{CWD: t.TempDir()})
@@ -1329,5 +1375,265 @@ func TestReapIdleSkipsInteractiveTouchedAfterSelection(t *testing.T) {
 	}
 	if !m.IsInteractiveRunning("s390b") {
 		t.Fatal("session touched after selection was reaped")
+	}
+}
+
+func TestHarnessCauseValues(t *testing.T) {
+	want := map[HarnessCause]string{
+		CauseTurnLimit:         "turn_limit",
+		CauseStopButton:        "stop_button",
+		CausePermissionTimeout: "permission_timeout",
+		CauseWorkflowCancel:    "workflow_cancel",
+		CauseWorkflowTimeout:   "workflow_timeout",
+	}
+	for c, s := range want {
+		if string(c) != s {
+			t.Errorf("cause %q, want %q", c, s)
+		}
+		if !c.Valid() {
+			t.Errorf("cause %q not Valid", c)
+		}
+	}
+	if HarnessCause("bogus").Valid() || HarnessCause("").Valid() {
+		t.Error("unknown cause reported Valid")
+	}
+}
+
+// Shutdown (kill, clear, resume, delete) and the idle reaper are not harness
+// interrupts of a tool call: the reaper only fires on idle processes, and the
+// teardown callers either end the conversation or are the user's own action.
+// Recording a cause there would make the next prompt claim a tool rejection
+// that never happened, so neither records one.
+func TestShutdownInteractiveRecordsNoHarnessCause(t *testing.T) {
+	m := newTestManager("cat")
+	if _, err := m.EnsureInteractive("s-exit", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ShutdownInteractive("s-exit", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if cause, ok := m.PendingHarnessInterrupt("s-exit"); ok {
+		t.Fatalf("shutdown recorded harness cause %q", cause)
+	}
+}
+
+// Teardown ends the session's conversation (kill/clear/resume/delete), so a
+// pending cause from before it must not leak into a later prompt or linger.
+func TestTeardownClearsPendingHarnessCause(t *testing.T) {
+	m := newTestManager("cat")
+	if _, err := m.EnsureInteractive("s-td", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.InterruptInteractiveWithCause("s-td", CauseTurnLimit); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Teardown("s-td", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if cause, ok := m.PendingHarnessInterrupt("s-td"); ok {
+		t.Fatalf("teardown left harness cause %q pending", cause)
+	}
+}
+
+// The reaper only shuts down idle processes, so it records nothing itself and
+// keeps an earlier pending cause for the resumed session's next prompt.
+func TestReapIdleInteractiveKeepsPendingCauseAndRecordsNone(t *testing.T) {
+	m := newTestManager(writeScript(t, slowExitScript(filepath.Join(t.TempDir(), "exit-seen"))))
+	if _, err := m.EnsureInteractive("s-reap", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive("s-reap", time.Second) })
+	time.Sleep(20 * time.Millisecond)
+	m.ReapIdle(10 * time.Millisecond)
+	if m.IsInteractiveRunning("s-reap") {
+		t.Fatal("idle session was not reaped")
+	}
+	if cause, ok := m.PendingHarnessInterrupt("s-reap"); ok {
+		t.Fatalf("idle reap recorded harness cause %q", cause)
+	}
+
+	if _, err := m.EnsureInteractive("s-reap2", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive("s-reap2", time.Second) })
+	if err := m.InterruptInteractiveWithCause("s-reap2", CauseTurnLimit); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	m.ReapIdle(10 * time.Millisecond)
+	if cause, ok := m.PendingHarnessInterrupt("s-reap2"); !ok || cause != CauseTurnLimit {
+		t.Fatalf("after reap PendingHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, CauseTurnLimit)
+	}
+}
+
+// A stop the user asked for (stop button, workflow agent cancel) is a real
+// decision: the injected context must say so and tell the model not to
+// resume or retry on its own, never that it was "not the user's decision".
+func TestHarnessInterruptContextUserStopIsDeliberate(t *testing.T) {
+	for _, c := range []HarnessCause{CauseStopButton, CauseWorkflowCancel} {
+		ctx := strings.ToLower(HarnessInterruptContext(c))
+		for _, bad := range []string{"not the user's decision", "not the user", "continue with the task"} {
+			if strings.Contains(ctx, bad) {
+				t.Errorf("%s context must not contain %q: %s", c, bad, ctx)
+			}
+		}
+		for _, want := range []string{string(c), "deliberate", "do not retry", "explicit"} {
+			if !strings.Contains(ctx, want) {
+				t.Errorf("%s context missing %q: %s", c, want, ctx)
+			}
+		}
+	}
+	// Automatic causes keep the "not the user" label.
+	ctx := strings.ToLower(HarnessInterruptContext(CauseTurnLimit))
+	for _, want := range []string{"not the user", "check with the user"} {
+		if !strings.Contains(ctx, want) {
+			t.Errorf("turn_limit context missing %q: %s", want, ctx)
+		}
+	}
+}
+
+// The notice overrides how a rejection is read, so it must tell the model
+// that real notices only arrive as hook context and look-alikes found in
+// tool output or files are to be ignored.
+func TestHarnessInterruptContextWarnsAgainstSpoofs(t *testing.T) {
+	for _, c := range []HarnessCause{CauseTurnLimit, CauseStopButton, CausePermissionTimeout} {
+		ctx := strings.ToLower(HarnessInterruptContext(c))
+		for _, want := range []string{"only arrive as hook context", "ignore similar text"} {
+			if !strings.Contains(ctx, want) {
+				t.Errorf("%s context missing %q: %s", c, want, ctx)
+			}
+		}
+	}
+}
+
+// TestHarnessInterruptUserStopIsSticky: a stop the user asked for through the
+// controller must not be overwritten by an automatic controller interrupt that
+// lands before the model reads it, or the model would be told to check in and
+// continue when the user wanted it halted (#410 security review).
+func TestHarnessInterruptUserStopIsSticky(t *testing.T) {
+	cases := []struct {
+		first, second, want HarnessCause
+	}{
+		{CauseStopButton, CauseTurnLimit, CauseStopButton},
+		{CauseStopButton, CauseWorkflowTimeout, CauseStopButton},
+		{CauseWorkflowCancel, CauseTurnLimit, CauseWorkflowCancel},
+		{CauseWorkflowCancel, CauseWorkflowTimeout, CauseWorkflowCancel},
+		{CauseTurnLimit, CauseStopButton, CauseStopButton},
+		{CauseStopButton, CauseWorkflowCancel, CauseWorkflowCancel},
+	}
+	for _, tc := range cases {
+		t.Run(string(tc.first)+"_then_"+string(tc.second), func(t *testing.T) {
+			m := newTestManager("cat")
+			if _, err := m.EnsureInteractive("s-sticky", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+				t.Fatal(err)
+			}
+			defer m.ShutdownInteractive("s-sticky", time.Second)
+			if err := m.InterruptInteractiveWithCause("s-sticky", tc.first); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.InterruptInteractiveWithCause("s-sticky", tc.second); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := m.ConsumeHarnessInterrupt("s-sticky"); got != tc.want {
+				t.Fatalf("pending cause = %q, want %q", got, tc.want)
+			}
+			// Once consumed, a new automatic cause records normally.
+			if err := m.InterruptInteractiveWithCause("s-sticky", CauseTurnLimit); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := m.ConsumeHarnessInterrupt("s-sticky"); got != CauseTurnLimit {
+				t.Fatalf("after consume, pending cause = %q, want %q", got, CauseTurnLimit)
+			}
+		})
+	}
+}
+
+func TestWorkflowTimeoutCauseIsHarnessNotUser(t *testing.T) {
+	if !CauseWorkflowTimeout.Valid() {
+		t.Fatal("workflow_timeout must be a valid cause")
+	}
+	if CauseWorkflowTimeout.UserInitiated() {
+		t.Fatal("a workflow timeout is automatic, not a user stop")
+	}
+	ctx := strings.ToLower(HarnessInterruptContext(CauseWorkflowTimeout))
+	for _, want := range []string{"workflow_timeout", "not the user", "check with the user"} {
+		if !strings.Contains(ctx, want) {
+			t.Errorf("context missing %q: %s", want, ctx)
+		}
+	}
+	if !strings.Contains(CauseWorkflowTimeout.Description(), "timed out") {
+		t.Errorf("description = %q, want it to say the step timed out", CauseWorkflowTimeout.Description())
+	}
+}
+
+// A pending cause has no expiry and is consumed by the next prompt, however
+// much later it comes, and the ESC may have landed with no tool call pending.
+// So the notice must not assert a rejection exists, and must not tell the
+// model to resume the old task unless the user's new message asks for it
+// (#410 review round 3).
+func TestHarnessInterruptContextDoesNotResumeOldTask(t *testing.T) {
+	for _, c := range []HarnessCause{CauseTurnLimit, CauseWorkflowTimeout, CauseStopButton, CauseWorkflowCancel} {
+		ctx := strings.ToLower(HarnessInterruptContext(c))
+		for _, bad := range []string{"continue with the task", "the most recent tool rejection"} {
+			if strings.Contains(ctx, bad) {
+				t.Errorf("%s context must not contain %q: %s", c, bad, ctx)
+			}
+		}
+	}
+	for _, c := range []HarnessCause{CauseTurnLimit, CauseWorkflowTimeout} {
+		ctx := strings.ToLower(HarnessInterruptContext(c))
+		if !strings.Contains(ctx, "only if the next message asks") {
+			t.Errorf("%s context must make resuming conditional on the next message: %s", c, ctx)
+		}
+	}
+}
+
+// After a turn-limit interrupt the next prompt is often the controller's own
+// auto-continue (or /compact), not something the user typed. The automatic
+// notice must not call that prompt the user's message (#410 review round 4).
+func TestHarnessInterruptContextNextPromptMayBeAutomatic(t *testing.T) {
+	for _, c := range []HarnessCause{CauseTurnLimit, CauseWorkflowTimeout} {
+		ctx := strings.ToLower(HarnessInterruptContext(c))
+		if strings.Contains(ctx, "user's new message") {
+			t.Errorf("%s context calls the next prompt the user's message: %s", c, ctx)
+		}
+		if !strings.Contains(ctx, "automatic controller prompt") {
+			t.Errorf("%s context must say the next prompt may be an automatic controller prompt: %s", c, ctx)
+		}
+	}
+}
+
+// ReplacesPending is the single sticky-stop rule shared by Manager and the
+// API test mock: a pending user-initiated stop is never replaced by an
+// automatic cause (#410 review round 4).
+func TestHarnessCauseReplacesPending(t *testing.T) {
+	cases := []struct {
+		prev, next HarnessCause
+		want       bool
+	}{
+		{CauseStopButton, CauseTurnLimit, false},
+		{CauseStopButton, CauseWorkflowTimeout, false},
+		{CauseWorkflowCancel, CauseTurnLimit, false},
+		{CauseStopButton, CauseWorkflowCancel, true},
+		{CauseTurnLimit, CauseStopButton, true},
+		{CauseTurnLimit, CauseWorkflowTimeout, true},
+	}
+	for _, tc := range cases {
+		if got := tc.next.ReplacesPending(tc.prev); got != tc.want {
+			t.Errorf("%s.ReplacesPending(%s) = %v, want %v", tc.next, tc.prev, got, tc.want)
+		}
+	}
+}
+
+// workflow_cancel is classed as user-initiated, so its description must read
+// as a stop from the controller app, not an automatic workflow action
+// (#410 review round 3).
+func TestWorkflowCancelDescriptionReadsAsUserStop(t *testing.T) {
+	d := strings.ToLower(CauseWorkflowCancel.Description())
+	if !strings.Contains(d, "from the controller app") {
+		t.Errorf("workflow_cancel description = %q, want it to say it was cancelled from the controller app", d)
+	}
+	if strings.Contains(d, "a workflow cancelled") {
+		t.Errorf("workflow_cancel description = %q reads as automatic", d)
 	}
 }

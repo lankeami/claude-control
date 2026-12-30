@@ -313,13 +313,15 @@ func jsonQuote(s string) string {
 	return string(b)
 }
 
-// interruptManagedSession interrupts the running Claude process for a session.
-func (s *Server) interruptManagedSession(sessionID string) error {
+// interruptManagedSession interrupts the running Claude process for a session
+// on behalf of the workflow engine: cause is workflow_cancel for a cancelled
+// run and workflow_timeout for a step or parallel item that hit its deadline.
+func (s *Server) interruptManagedSession(sessionID string, cause managed.HarnessCause) error {
 	if s.manager == nil {
 		return nil
 	}
 	if s.manager.IsInteractiveRunning(sessionID) {
-		return s.manager.InterruptInteractive(sessionID)
+		return s.harnessInterrupt(sessionID, cause)
 	}
 	return s.manager.Interrupt(sessionID)
 }
@@ -405,7 +407,7 @@ func (s *Server) interruptWorkflowAgent(w http.ResponseWriter, r *http.Request) 
 		target.RunDir = filepath.Join(managed.WorkflowsDirForTranscript(tp), runID)
 	}
 
-	res, err := managed.InterruptAgent(s.manager, target, req.Reason)
+	res, err := managed.InterruptAgent(harnessAgentSignaler{s}, target, req.Reason)
 	if err != nil {
 		if errors.Is(err, managed.ErrSessionNotRunning) {
 			log.Printf("workflow %s agent %s: interrupt rejected: %v", runID, agentID, err)
@@ -509,3 +511,21 @@ func (s *Server) getWorkflowTranscript(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(result)
 }
+
+// harnessAgentSignaler routes managed.InterruptAgent's ESC through
+// Server.harnessInterrupt, so a workflow agent cancelled via the
+// agent-interrupt endpoint gets the same no-active-turn gate, persisted
+// harness_interrupt row and SSE notice as every other harness interrupt.
+type harnessAgentSignaler struct{ s *Server }
+
+func (h harnessAgentSignaler) IsInteractiveRunning(id string) bool {
+	return h.s.manager.IsInteractiveRunning(id)
+}
+
+func (h harnessAgentSignaler) InterruptInteractiveWithCause(id string, cause managed.HarnessCause) error {
+	return h.s.harnessInterrupt(id, cause)
+}
+
+func (h harnessAgentSignaler) IsRunning(id string) bool { return h.s.manager.IsRunning(id) }
+
+func (h harnessAgentSignaler) Interrupt(id string) error { return h.s.manager.Interrupt(id) }

@@ -30,11 +30,11 @@ func cleanEnvForChild() []string {
 }
 
 type Config struct {
-	ClaudeBin          string
-	ClaudeArgs         []string
-	ClaudeEnv          []string
-	ServerPort         int
-	BinaryPath         string
+	ClaudeBin  string
+	ClaudeArgs []string
+	ClaudeEnv  []string
+	ServerPort int
+	BinaryPath string
 	// KeyFilePath is the api.key location hook-signal subprocesses must read
 	// (follows the --db directory rather than the default home location).
 	KeyFilePath        string
@@ -42,7 +42,7 @@ type Config struct {
 	// Mode selects the managed-session backend: "interactive" (long-lived
 	// interactive Claude Code under a PTY, billed via subscription) or
 	// "print" (legacy per-message claude -p, billed via API).
-	Mode    string
+	Mode     string
 	CodexBin string
 }
 
@@ -80,16 +80,23 @@ type Manager struct {
 	// onReap is invoked after a session's process is reaped for idleness,
 	// so callers can record the event durably (e.g. a system message row).
 	onReap func(sessionID string, idleFor time.Duration)
+
+	// harnessInterrupts holds, per session, the cause of the most recent
+	// controller-originated (harness) interrupt that has not yet been
+	// surfaced to the model. Guarded by mu. Kept on the Manager rather than
+	// the InteractiveProc so the cause survives the process exiting.
+	harnessInterrupts map[string]HarnessCause
 }
 
 func NewManager(cfg Config) *Manager {
 	return &Manager{
-		cfg:          cfg,
-		procs:        make(map[string]*Process),
-		iprocs:       make(map[string]*InteractiveProc),
-		cprocs:       make(map[string]*CodexProc),
-		broadcasters: make(map[string]*Broadcaster),
-		mutexes:      make(map[string]*sync.Mutex),
+		cfg:               cfg,
+		procs:             make(map[string]*Process),
+		iprocs:            make(map[string]*InteractiveProc),
+		harnessInterrupts: make(map[string]HarnessCause),
+		cprocs:            make(map[string]*CodexProc),
+		broadcasters:      make(map[string]*Broadcaster),
+		mutexes:           make(map[string]*sync.Mutex),
 	}
 }
 
@@ -450,6 +457,12 @@ func (m *Manager) SpawnShell(sessionID string, opts ShellOpts) (*Process, error)
 }
 
 func (m *Manager) Teardown(sessionID string, timeout time.Duration) error {
+	// Teardown ends the session's conversation (kill, clear, resume,
+	// delete): drop any pending harness cause so it never labels a later
+	// prompt or lingers in the map.
+	m.mu.Lock()
+	delete(m.harnessInterrupts, sessionID)
+	m.mu.Unlock()
 	if m.IsInteractiveRunning(sessionID) {
 		if err := m.ShutdownInteractive(sessionID, timeout); err != nil {
 			return err

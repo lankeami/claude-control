@@ -552,7 +552,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 
 			if shouldInterrupt {
 				log.Printf("session %s: hit max turns (%d), interrupting", sessionID, maxTurns)
-				_ = s.manager.InterruptInteractive(sessionID)
+				_ = s.interruptInteractiveWithCause(sessionID, managed.CauseTurnLimit)
 			}
 		case "user":
 			if !hasOnlyTextContent(entry.Message.Content) {
@@ -1224,4 +1224,70 @@ func (s *Server) finishInteractiveTurn(sessionID string, broadcaster *managed.Br
 	s.pendingQuestions.Delete(sessionID)
 	_ = s.store.UpdateActivityState(sessionID, "waiting")
 	broadcaster.Send(`{"type":"done","exit_code":0}`)
+}
+
+// interruptInteractiveWithCause sends a controller-originated (harness)
+// interrupt and, once it reached the session, records it: a persisted
+// harness_interrupt message plus a {"type":"harness_interrupt","cause":...}
+// SSE event, so the web UI can show it apart from a user rejection (#410).
+func (s *Server) interruptInteractiveWithCause(sessionID string, cause managed.HarnessCause) error {
+	if err := s.manager.InterruptInteractiveWithCause(sessionID, cause); err != nil {
+		return err
+	}
+	s.recordHarnessInterruptEvent(sessionID, cause)
+	return nil
+}
+
+// harnessInterrupt is the single entry point for every controller-originated
+// ESC (stop button, workflow engine, workflow agent cancel). With no turn
+// running the ESC is still sent, but no harness cause is recorded: there is
+// no rejection to relabel, and a pending "do not retry" cause would be
+// attached to the next, unrelated prompt.
+func (s *Server) harnessInterrupt(sessionID string, cause managed.HarnessCause) error {
+	if !s.sessionTurnActive(sessionID) {
+		return s.manager.InterruptInteractive(sessionID)
+	}
+	return s.interruptInteractiveWithCause(sessionID, cause)
+}
+
+// recordHarnessInterruptEvent persists and broadcasts a harness interrupt.
+// The row's content is structured JSON {"cause","message"} (the SSE event
+// minus its type), so clients read the cause without parsing prose.
+func (s *Server) recordHarnessInterruptEvent(sessionID string, cause managed.HarnessCause) {
+	// A permission timeout sends no ESC: it denies one tool call.
+	verb := "Interrupted"
+	if cause == managed.CausePermissionTimeout {
+		verb = "Denied"
+	}
+	message := fmt.Sprintf("%s by the claude-controller harness (%s): %s", verb, cause, cause.Description())
+	content, _ := json.Marshal(map[string]string{
+		"cause":   string(cause),
+		"message": message,
+	})
+	_, _ = s.store.CreateMessage(sessionID, "harness_interrupt", string(content), 0)
+	eventJSON, _ := json.Marshal(map[string]string{
+		"type":    "harness_interrupt",
+		"cause":   string(cause),
+		"message": message,
+	})
+	s.manager.GetBroadcaster(sessionID).Send(string(eventJSON))
+}
+
+// sessionTurnActive reports whether the session has a turn running: its
+// persisted activity state is "working" or "input_needed", or a relayed
+// permission request or AskUserQuestion is pending. A pending tool call is
+// exactly where an ESC becomes the CLI's "user does not want to proceed"
+// rejection, so it counts as an active turn (#410 review round 3).
+func (s *Server) sessionTurnActive(sessionID string) bool {
+	if s.permissions != nil && s.permissions.Get(sessionID) != nil {
+		return true
+	}
+	if s.pendingQuestions != nil && s.pendingQuestions.Get(sessionID) != nil {
+		return true
+	}
+	sess, err := s.store.GetSession(sessionID)
+	if err != nil || sess == nil {
+		return false
+	}
+	return sess.ActivityState == "working" || sess.ActivityState == "input_needed"
 }

@@ -61,7 +61,7 @@ type InterruptResponse struct {
 // session that hosts a workflow subagent.
 type AgentSignaler interface {
 	IsInteractiveRunning(sessionID string) bool
-	InterruptInteractive(sessionID string) error
+	InterruptInteractiveWithCause(sessionID string, cause HarnessCause) error
 	IsRunning(sessionID string) bool
 	Interrupt(sessionID string) error
 }
@@ -98,7 +98,7 @@ func InterruptAgent(sig AgentSignaler, t AgentInterruptTarget, reason string) (*
 	switch {
 	case sig.IsInteractiveRunning(t.SessionID):
 		signalName = "ESC"
-		err = sig.InterruptInteractive(t.SessionID)
+		err = sig.InterruptInteractiveWithCause(t.SessionID, CauseWorkflowCancel)
 	case sig.IsRunning(t.SessionID):
 		signalName = "SIGINT"
 		err = sig.Interrupt(t.SessionID)

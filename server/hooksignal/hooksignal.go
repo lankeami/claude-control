@@ -14,6 +14,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/jaychinthrajah/claude-controller/server/managed"
 )
 
 func readAPIKey(keyFile string) (string, error) {
@@ -38,6 +41,14 @@ func readAPIKey(keyFile string) (string, error) {
 // the local server. Callers must treat errors as non-fatal: a broken relay
 // must never block Claude (main.go ignores the returned error and exits 0).
 func Run(event, sessionID string, port int, keyFile string, stdin io.Reader) error {
+	return RunWithOutput(event, sessionID, port, keyFile, stdin, io.Discard)
+}
+
+// RunWithOutput is Run, but for the user_prompt_submit event forwards the
+// server's UserPromptSubmit additionalContext (labeling a harness interrupt)
+// to stdout so Claude Code injects it. Every other event, and any other
+// response shape, writes nothing.
+func RunWithOutput(event, sessionID string, port int, keyFile string, stdin io.Reader, stdout io.Writer) error {
 	apiKey, err := readAPIKey(keyFile)
 	if err != nil {
 		return err
@@ -84,11 +95,56 @@ func Run(event, sessionID string, port int, keyFile string, stdin io.Reader) err
 		return err
 	}
 	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("server returned %d", resp.StatusCode)
 	}
-	return nil
+	if event != "user_prompt_submit" {
+		return nil
+	}
+	return writeUserPromptSubmitContext(respBody, stdout)
+}
+
+// maxAdditionalContext caps the forwarded additionalContext so a misbehaving
+// responder on the hook port cannot flood the model's context.
+const maxAdditionalContext = 4096
+
+type userPromptSubmitOutput struct {
+	HookSpecificOutput struct {
+		HookEventName     string `json:"hookEventName"`
+		AdditionalContext string `json:"additionalContext"`
+	} `json:"hookSpecificOutput"`
+}
+
+// writeUserPromptSubmitContext forwards only a well-formed UserPromptSubmit
+// additionalContext, re-marshaled to exactly {hookSpecificOutput:
+// {hookEventName, additionalContext}}: whatever answers on the hook port can
+// never pass decisions, permission fields or other top-level keys to Claude
+// Code through this path. Anything else writes nothing.
+func writeUserPromptSubmitContext(respBody []byte, stdout io.Writer) error {
+	var in userPromptSubmitOutput
+	if json.Unmarshal(respBody, &in) != nil {
+		return nil
+	}
+	ctx := in.HookSpecificOutput.AdditionalContext
+	if in.HookSpecificOutput.HookEventName != "UserPromptSubmit" || ctx == "" {
+		return nil
+	}
+	if len(ctx) > maxAdditionalContext {
+		ctx = ctx[:maxAdditionalContext]
+		for len(ctx) > 0 && !utf8.ValidString(ctx) { // don't split a rune
+			ctx = ctx[:len(ctx)-1]
+		}
+	}
+	var out userPromptSubmitOutput
+	out.HookSpecificOutput.HookEventName = "UserPromptSubmit"
+	out.HookSpecificOutput.AdditionalContext = ctx
+	b, err := json.Marshal(out)
+	if err != nil {
+		return err
+	}
+	_, err = stdout.Write(b)
+	return err
 }
 
 // RunPermissionRequest handles the PermissionRequest hook: it forwards the
@@ -156,6 +212,7 @@ func RunPermissionRequest(sessionID string, port int, keyFile string, stdin io.R
 	var result struct {
 		Decision string `json:"decision"`
 		Reason   string `json:"reason"`
+		Source   string `json:"source"`
 	}
 	if err := json.Unmarshal(respBody, &result); err != nil {
 		return err
@@ -167,10 +224,7 @@ func RunPermissionRequest(sessionID string, port int, keyFile string, stdin io.R
 		behavior = "allow"
 	case "deny":
 		behavior = "deny"
-		message = "Denied by user via Claude Controller"
-		if result.Reason != "" {
-			message += " (" + result.Reason + ")"
-		}
+		message = permissionDenyMessage(result.Source, result.Reason)
 	default:
 		return nil // unknown decision: stay silent, TUI dialog takes over
 	}
@@ -190,6 +244,31 @@ func RunPermissionRequest(sessionID string, port int, keyFile string, stdin io.R
 	}
 	_, err = stdout.Write(out)
 	return err
+}
+
+// permissionDenyMessage labels a relayed deny. A deny the claude-controller
+// harness produced (source "harness", or a legacy server's reason "timeout")
+// must never read as the user's decision, so the model checks with the user
+// instead of treating it as a rejection (#410).
+func permissionDenyMessage(source, reason string) string {
+	if reason == "timeout" {
+		reason = "permission_timeout"
+		source = "harness"
+	}
+	if source == "harness" {
+		// Only a known cause is named; anything else on the hook port is
+		// reported as unknown so arbitrary text never reaches the model.
+		if !managed.HarnessCause(reason).Valid() {
+			reason = "unknown"
+		}
+		return fmt.Sprintf("Denied by the claude-controller harness, not the user (cause: %s). "+
+			"The user did not reject this tool call; check with the user before assuming they do not want it.", reason)
+	}
+	msg := "Denied by user via Claude Controller"
+	if reason != "" {
+		msg += " (" + reason + ")"
+	}
+	return msg
 }
 
 // RunPreToolUse handles the pre_tool_use hook event for skill enforcement.

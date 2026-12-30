@@ -13,14 +13,16 @@ type fakeSignaler struct {
 	interactive bool
 	process     bool
 	esc, intr   int
+	causes      []HarnessCause
 	err         error
 	onSignal    func()
 }
 
 func (f *fakeSignaler) IsInteractiveRunning(string) bool { return f.interactive }
 func (f *fakeSignaler) IsRunning(string) bool            { return f.process }
-func (f *fakeSignaler) InterruptInteractive(string) error {
+func (f *fakeSignaler) InterruptInteractiveWithCause(_ string, cause HarnessCause) error {
 	f.esc++
+	f.causes = append(f.causes, cause)
 	if f.onSignal != nil {
 		f.onSignal()
 	}
@@ -77,6 +79,9 @@ func TestInterruptRunningAgent(t *testing.T) {
 	}
 	if !res.Interrupted || res.SignalSent != "ESC" || sig.esc != 1 {
 		t.Fatalf("unexpected result %+v esc=%d", res, sig.esc)
+	}
+	if len(sig.causes) != 1 || sig.causes[0] != CauseWorkflowCancel {
+		t.Fatalf("harness causes = %v, want [%s]", sig.causes, CauseWorkflowCancel)
 	}
 	if !res.Responded || res.StatusResponse == nil {
 		t.Fatalf("expected responded with status, got %+v", res)

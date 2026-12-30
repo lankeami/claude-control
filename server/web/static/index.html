@@ -35,6 +35,7 @@
   <script type="module" src="/agent-tracker.js"></script>
   <script type="module" src="/question-dedup.js"></script>
   <script type="module" src="/reap-notice.js"></script>
+  <script type="module" src="/harness-interrupt.js"></script>
   <script type="module" src="/question-answers.js"></script>
   <script type="module" src="/narration-render.js"></script>
   <script type="module" src="/workflow-run-card.js"></script>
@@ -754,6 +755,11 @@
                       </div>
                     </div>
                   </template>
+                  <template x-if="msg.role === 'harness_interrupt'">
+                    <div class="chat-msg system-msg harness-interrupt-msg" role="status" :title="msg.detail">
+                      <span x-text="msg.content"></span>
+                    </div>
+                  </template>
                   <template x-if="msg.isAutoContinue">
                     <div class="chat-msg system-msg auto-continue-msg" style="text-align:center;opacity:0.7;font-style:italic;padding:8px 0;">
                       <span x-text="msg.content"></span>
@@ -868,7 +874,7 @@
                       </div>
                     </div>
                   </template>
-                  <template x-if="!msg.isAutoContinue && msg.role !== 'activity' && msg.role !== 'narration' && msg.role !== 'shell' && msg.role !== 'shell_output' && msg.role !== 'question' && msg.role !== 'question_error' && msg.role !== 'question_stuck'">
+                  <template x-if="!msg.isAutoContinue && msg.role !== 'activity' && msg.role !== 'narration' && msg.role !== 'shell' && msg.role !== 'shell_output' && msg.role !== 'question' && msg.role !== 'question_error' && msg.role !== 'question_stuck' && msg.role !== 'harness_interrupt'">
                     <div class="chat-bubble"
                          :class="bubbleClass(msg, idx)"
                          x-html="bubbleHTML(msg)">
