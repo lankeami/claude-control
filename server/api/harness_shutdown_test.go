@@ -2,11 +2,14 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jaychinthrajah/claude-controller/server/db"
 	"github.com/jaychinthrajah/claude-controller/server/managed"
 )
 
@@ -108,5 +111,59 @@ func TestResumeHandlerDropsHarnessNotes(t *testing.T) {
 	}
 	if c, ok := mock.ConsumeHarnessInterrupt(sess.ID); ok {
 		t.Fatalf("stale %v interrupt cause survived resume into a different conversation", c)
+	}
+}
+
+// Review (#422): end to end on a real Manager. An idle reap types /exit, the
+// next message respawns the process, and the respawned CLI's first
+// UserPromptSubmit gets the reap's note exactly once.
+func TestIdleReapNoteSurvivesRespawnEndToEnd(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	sess, err := store.CreateManagedSession(t.TempDir(), "", 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	marker := filepath.Join(t.TempDir(), "exit-seen")
+	mgr := managed.NewManager(managed.Config{ClaudeBin: slowExitCLI(t, marker), Mode: "interactive"})
+	WireReaper(mgr, store)
+	router := NewRouter(store, "test-api-key", mgr, filepath.Join(t.TempDir(), ".env"), nil, "test-server-id", nil, "default")
+	ts := httptest.NewServer(router)
+	t.Cleanup(ts.Close)
+	t.Cleanup(func() { _ = mgr.ShutdownInteractive(sess.ID, time.Second) })
+
+	if _, err := mgr.EnsureInteractive(sess.ID, managed.InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	mgr.ReapIdle(10 * time.Millisecond)
+	if mgr.IsInteractiveRunning(sess.ID) {
+		t.Fatal("idle session was not reaped")
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("reap never typed /exit")
+	}
+
+	// Respawn, as the next web message would.
+	if _, err := mgr.EnsureInteractive(sess.ID, managed.InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if !mgr.IsInteractiveRunning(sess.ID) {
+		t.Fatal("process did not respawn")
+	}
+
+	out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`)
+	if out.HookSpecificOutput == nil {
+		t.Fatal("respawned session's first prompt carried no shutdown note")
+	}
+	if ctx, want := out.HookSpecificOutput.AdditionalContext, managed.HarnessShutdownContext(managed.ShutdownReasonIdleReap); ctx != want {
+		t.Errorf("additionalContext = %q, want %q", ctx, want)
+	}
+	if out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`); out.HookSpecificOutput != nil {
+		t.Fatalf("shutdown note delivered twice: %+v", *out.HookSpecificOutput)
 	}
 }
