@@ -1437,3 +1437,29 @@ func TestReapIdleInteractiveRecordsSessionReapedCause(t *testing.T) {
 		t.Fatalf("PendingHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, CauseSessionReaped)
 	}
 }
+
+// A stop the user asked for (stop button, workflow agent cancel) is a real
+// decision: the injected context must say so and tell the model not to
+// resume or retry on its own, never that it was "not the user's decision".
+func TestHarnessInterruptContextUserStopIsDeliberate(t *testing.T) {
+	for _, c := range []HarnessCause{CauseStopButton, CauseWorkflowCancel} {
+		ctx := strings.ToLower(HarnessInterruptContext(c))
+		for _, bad := range []string{"not the user's decision", "not the user", "continue with the task"} {
+			if strings.Contains(ctx, bad) {
+				t.Errorf("%s context must not contain %q: %s", c, bad, ctx)
+			}
+		}
+		for _, want := range []string{string(c), "deliberate", "do not retry", "explicit"} {
+			if !strings.Contains(ctx, want) {
+				t.Errorf("%s context missing %q: %s", c, want, ctx)
+			}
+		}
+	}
+	// Automatic causes keep the "not the user" label.
+	ctx := strings.ToLower(HarnessInterruptContext(CauseTurnLimit))
+	for _, want := range []string{"not the user", "check with the user"} {
+		if !strings.Contains(ctx, want) {
+			t.Errorf("turn_limit context missing %q: %s", want, ctx)
+		}
+	}
+}
