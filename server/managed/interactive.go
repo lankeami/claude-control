@@ -1183,9 +1183,18 @@ func (m *Manager) SetTranscript(sessionID, path string) {
 // exited and its iprocs entry is gone (issue #390), so a concurrent
 // EnsureInteractive waits and spawns a fresh process instead of being handed
 // the dying one.
+//
+// No production path calls it: kill, clear, resume, delete, server shutdown
+// and idle reap each pass their own cause through shutdownInteractive. A
+// direct call (tests, or a future caller) logs the explicit "unspecified"
+// cause rather than a reason that reads like a real one.
 func (m *Manager) ShutdownInteractive(sessionID string, timeout time.Duration) error {
-	return m.shutdownInteractive(sessionID, timeout, "shutdown")
+	return m.shutdownInteractive(sessionID, timeout, shutdownReasonUnspecified)
 }
+
+// shutdownReasonUnspecified is the cause logged by a direct
+// ShutdownInteractive call, which does not name where it came from.
+const shutdownReasonUnspecified = "unspecified (direct ShutdownInteractive call)"
 
 // shutdownInteractive is ShutdownInteractive with the cause logged beside the
 // ESC and /exit writes (issue #416).
@@ -1233,9 +1242,10 @@ func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveP
 		return nil
 	}
 	// Every ESC and /exit write is logged with its cause so a shutdown can be
-	// explained after the fact (issue #416). The reason already names the
-	// originating path (kill, clear, resume, delete, server shutdown, idle
-	// reap), so no stack lookup is needed.
+	// explained after the fact (issue #416). Every production path passes a
+	// reason naming its origin (kill, clear, resume, delete, server shutdown,
+	// idle reap); only a direct ShutdownInteractive call logs
+	// shutdownReasonUnspecified.
 	log.Printf("session %s: writing ESC + /exit to interactive process (reason: %s)", sessionID, reason)
 	proc.PTY.Write([]byte("\x1b")) // clear any in-progress turn or input
 	time.Sleep(50 * time.Millisecond)
