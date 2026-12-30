@@ -518,8 +518,10 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 				sess.Initialized = true
 			}
 
-			// Clean up any pending permission/question request
-			s.permissions.Delete(sessionID)
+			// Clean up any pending permission/question request. Dismiss
+			// (not a silent delete) so a callback still waiting on the
+			// request's ResponseCh is released as a deny.
+			s.permissions.Dismiss(sessionID, s.permissions.Get(sessionID))
 			s.pendingQuestions.Delete(sessionID)
 
 			// Check if process died
@@ -1297,7 +1299,7 @@ func (s *Server) handleSendMessageCodex(w http.ResponseWriter, sess *db.Session,
 				ToolName:    toolName,
 				Description: description,
 				Input:       input,
-				ResponseCh:  make(chan string, 1),
+				ResponseCh:  make(chan PermissionReply, 1),
 				CreatedAt:   time.Now(),
 			}
 			s.permissions.Set(sess.ID, pending)
@@ -1311,12 +1313,12 @@ func (s *Server) handleSendMessageCodex(w http.ResponseWriter, sess *db.Session,
 			broadcaster.Send(string(eventJSON))
 
 			select {
-			case decision := <-pending.ResponseCh:
-				s.permissions.Delete(sess.ID)
+			case reply := <-pending.ResponseCh:
+				s.permissions.DeleteIf(sess.ID, pending)
 				_ = s.store.UpdateActivityState(sess.ID, "working")
-				return decision == "allow"
+				return !reply.Dismissed && reply.Decision == "allow"
 			case <-time.After(permissionTimeout):
-				s.permissions.Delete(sess.ID)
+				s.permissions.DeleteIf(sess.ID, pending)
 				_ = s.store.UpdateActivityState(sess.ID, "working")
 				return false
 			}

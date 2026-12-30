@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -345,4 +346,154 @@ func waitPermissionPending(t *testing.T, baseURL, sessionID string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("permission request never became pending")
+}
+
+// DeleteIf is compare-and-delete: it only clears the request it was given.
+func TestPermissionManagerDeleteIf(t *testing.T) {
+	pm := NewPermissionManager()
+	p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1)}
+
+	if pm.DeleteIf("s1", p) {
+		t.Error("DeleteIf with nothing pending returned true")
+	}
+	pm.Set("s1", p)
+	if pm.DeleteIf("s1", nil) {
+		t.Error("DeleteIf(nil) returned true")
+	}
+	newer := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan PermissionReply, 1)}
+	pm.Set("s1", newer)
+	if pm.DeleteIf("s1", p) {
+		t.Error("DeleteIf with a superseded request returned true")
+	}
+	if pm.Get("s1") != newer {
+		t.Fatal("DeleteIf with a superseded request removed the newer one")
+	}
+	if !pm.DeleteIf("s1", newer) {
+		t.Error("DeleteIf with the matching request returned false")
+	}
+	if pm.Get("s1") != nil {
+		t.Error("matching request still pending after DeleteIf")
+	}
+}
+
+// Dismiss is compare-and-delete plus exactly one harness value on the
+// request's channel, sent before it returns.
+func TestPermissionManagerDismiss(t *testing.T) {
+	p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1)}
+	other := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan PermissionReply, 1)}
+	cases := []struct {
+		name     string
+		pending  *PendingPermission // what Set stores (nil: nothing pending)
+		dismiss  *PendingPermission
+		want     bool
+		wantKept *PendingPermission
+	}{
+		{"matching request", p, p, true, nil},
+		{"superseded by a newer request", other, p, false, other},
+		{"nil request", p, nil, false, p},
+		{"nothing pending", nil, p, false, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pm := NewPermissionManager()
+			for _, r := range []*PendingPermission{p, other} {
+				select {
+				case <-r.ResponseCh:
+				default:
+				}
+			}
+			if tc.pending != nil {
+				pm.Set("s1", tc.pending)
+			}
+			if got := pm.Dismiss("s1", tc.dismiss); got != tc.want {
+				t.Fatalf("Dismiss = %v, want %v", got, tc.want)
+			}
+			if got := pm.Get("s1"); got != tc.wantKept {
+				t.Errorf("pending after Dismiss = %v, want %v", got, tc.wantKept)
+			}
+			select {
+			case v := <-p.ResponseCh:
+				if !tc.want || v != (PermissionReply{Dismissed: true}) {
+					t.Errorf("ResponseCh got %+v (dismissed=%v)", v, tc.want)
+				}
+			default:
+				if tc.want {
+					t.Error("dismissed request received nothing on ResponseCh")
+				}
+			}
+			select {
+			case v := <-other.ResponseCh:
+				t.Errorf("other request received %+v", v)
+			default:
+			}
+		})
+	}
+}
+
+// Respond sends the decision and clears the request inside the lock, so a
+// long-poll whose DeleteIf then fails can read the decision without
+// blocking (the timeout-branch race).
+func TestPermissionManagerRespond(t *testing.T) {
+	pm := NewPermissionManager()
+	if pm.Respond("s1", "allow") {
+		t.Error("Respond with nothing pending returned true")
+	}
+	p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1)}
+	pm.Set("s1", p)
+	if !pm.Respond("s1", "deny") {
+		t.Fatal("Respond with a pending request returned false")
+	}
+	if pm.DeleteIf("s1", p) {
+		t.Error("DeleteIf after Respond returned true; the request should already be gone")
+	}
+	select {
+	case v := <-p.ResponseCh:
+		if v != (PermissionReply{Decision: "deny"}) {
+			t.Errorf("ResponseCh = %+v, want deny", v)
+		}
+	default:
+		t.Fatal("decision not buffered on ResponseCh after Respond")
+	}
+	if pm.Respond("s1", "allow") {
+		t.Error("second Respond returned true; nothing should be pending")
+	}
+}
+
+// permission-respond accepts only the decisions the hook relay maps.
+func TestPermissionRespondRejectsUnknownDecision(t *testing.T) {
+	ts, store := setupTestServer(t)
+	defer ts.Close()
+	defer store.Close()
+	sess, _ := store.CreateManagedSession("/tmp/test", `["Read"]`, 50, 5.0, 0)
+
+	for _, d := range []string{"", "yes", "ALLOW", "allow "} {
+		body, _ := json.Marshal(map[string]string{"decision": d})
+		req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/permission-respond", strings.NewReader(string(body)))
+		req.Header.Set("Authorization", "Bearer test-api-key")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("decision %q: status = %d, want 400", d, resp.StatusCode)
+		}
+	}
+}
+
+// TestPermissionManagerHasNoSilentRemover: every exported way to remove a
+// pending permission (Respond, Dismiss) sends exactly one value on its
+// ResponseCh, which the interactive long-poll's timeout branch relies on.
+// A remover that sends nothing would leave that long-poll hanging until
+// permissionTimeout and then replying with an empty body (#420 review).
+// DeleteIf is the long-poll's own compare-and-delete and is allowed.
+func TestPermissionManagerHasNoSilentRemover(t *testing.T) {
+	typ := reflect.TypeOf(&PermissionManager{})
+	allowed := map[string]bool{"Set": true, "Get": true, "DeleteIf": true, "Dismiss": true, "Respond": true}
+	for i := 0; i < typ.NumMethod(); i++ {
+		if name := typ.Method(i).Name; !allowed[name] {
+			t.Errorf("PermissionManager.%s is not a known remover-sends method; removers must send on ResponseCh", name)
+		}
+	}
 }

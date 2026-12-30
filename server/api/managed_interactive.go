@@ -335,6 +335,7 @@ func (s *Server) handleSendMessageInteractive(w http.ResponseWriter, sess *db.Se
 	// Waits out an in-progress idle reap (issue #390) so its idle reset and
 	// "session closed" notice land before this message, never after it.
 	s.manager.MarkInteractiveRequest(sessionID)
+	s.labelDismissedToolCall(sessionID)
 	_, _ = s.store.CreateMessage(sessionID, "user", displayMsg, 0)
 	_ = s.store.Heartbeat(sessionID)
 	_ = s.store.UpdateActivityState(sessionID, "working")
@@ -1236,6 +1237,47 @@ func (s *Server) interruptInteractiveWithCause(sessionID string, cause managed.H
 	}
 	s.recordHarnessInterruptEvent(sessionID, cause)
 	return nil
+}
+
+// labelDismissedToolCall handles a web message sent while an AskUserQuestion
+// or relayed permission request is pending (#414). SendPrompt's ESC would
+// dismiss that dialog and the CLI would record it as the user declining, so
+// the dialog is dismissed here as a labeled harness interrupt instead: the
+// cause is persisted, broadcast, and delivered to the model with the new
+// prompt's UserPromptSubmit hook. The prompt's own ESC is then a no-op.
+//
+// It holds the per-session question key lock for the whole check, ESC and
+// cleanup, so it can never interleave with a /question-respond delivery: a
+// delivery already typing finishes first (the question is then resolved and
+// nothing is dismissed), and one that starts afterwards finds the question
+// gone. Once the ESC lands, the dismissed question/permission entry is
+// cleared, so no stale card or permission long-poll outlives the dialog.
+func (s *Server) labelDismissedToolCall(sessionID string) {
+	mu := s.questionKeyLock(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+
+	var question *PendingQuestion
+	var permission *PendingPermission
+	if s.pendingQuestions != nil {
+		question = s.pendingQuestions.Get(sessionID)
+	}
+	if s.permissions != nil {
+		permission = s.permissions.Get(sessionID)
+	}
+	if (question == nil && permission == nil) || !s.manager.IsInteractiveRunning(sessionID) {
+		return
+	}
+	if err := s.interruptInteractiveWithCause(sessionID, managed.CauseMessageDismissedPrompt); err != nil {
+		log.Printf("session %s: failed to dismiss pending tool call before message: %v", sessionID, err)
+		return
+	}
+	if question != nil && s.pendingQuestions.DeleteIf(sessionID, question.ToolUseID) {
+		s.manager.GetBroadcaster(sessionID).Send(`{"type":"question_cleared"}`)
+	}
+	if permission != nil && s.permissions.Dismiss(sessionID, permission) {
+		s.manager.GetBroadcaster(sessionID).Send(`{"type":"permission_cleared"}`)
+	}
 }
 
 // harnessInterrupt is the single entry point for every controller-originated

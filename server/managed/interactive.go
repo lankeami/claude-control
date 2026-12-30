@@ -884,10 +884,16 @@ func (m *Manager) SendPrompt(sessionID, text string) error {
 		time.Sleep(30 * time.Millisecond)
 	}
 
-	// ESC: closes any leftover TUI overlay. Not a harness interrupt: the
-	// prompt is only sent after waitReady/awaitDialogsCleared, when no turn
-	// (and so no tool call) is in flight. The same holds for the stale-input
-	// clear above and the startup welcome-splash dismissals.
+	// ESC: closes any leftover TUI overlay. waitReady/awaitDialogsCleared
+	// only cover startup dialogs, so an AskUserQuestion or permission dialog
+	// may still be pending here; this ESC (and the stale-input clear above)
+	// then dismisses it as a tool rejection. Only the web-message path
+	// (handleSendMessageInteractive -> labelDismissedToolCall) labels that
+	// case, with CauseMessageDismissedPrompt (#414). The only SendPrompt
+	// callers are api.runInteractiveTurns: the first prompt of a web message
+	// (labeled above), and the auto-continue prompt and "/compact", both sent
+	// after the previous turn's Stop hook, when no dialog can be pending. A
+	// new caller that can run mid-turn must call labelDismissedToolCall too.
 	if _, err := proc.PTY.Write([]byte("\x1b")); err != nil {
 		return err
 	}
@@ -964,12 +970,17 @@ const (
 	CausePermissionTimeout HarnessCause = "permission_timeout"
 	CauseWorkflowCancel    HarnessCause = "workflow_cancel"
 	CauseWorkflowTimeout   HarnessCause = "workflow_timeout"
+	// CauseMessageDismissedPrompt: a message was sent from the controller
+	// app while an AskUserQuestion or permission dialog was pending; the ESC
+	// that precedes the prompt dismisses the dialog (#414).
+	CauseMessageDismissedPrompt HarnessCause = "message_dismissed_prompt"
 )
 
 // Valid reports whether c is one of the known harness causes.
 func (c HarnessCause) Valid() bool {
 	switch c {
-	case CauseTurnLimit, CauseStopButton, CausePermissionTimeout, CauseWorkflowCancel, CauseWorkflowTimeout:
+	case CauseTurnLimit, CauseStopButton, CausePermissionTimeout, CauseWorkflowCancel, CauseWorkflowTimeout,
+		CauseMessageDismissedPrompt:
 		return true
 	}
 	return false
@@ -1003,6 +1014,8 @@ func (c HarnessCause) Description() string {
 		return "the workflow run or agent was cancelled from the controller app"
 	case CauseWorkflowTimeout:
 		return "a workflow step timed out"
+	case CauseMessageDismissedPrompt:
+		return "a new message was sent from the controller app while a question or permission prompt was still pending, which dismissed it"
 	}
 	return "an unspecified controller action"
 }

@@ -1385,6 +1385,8 @@ func TestHarnessCauseValues(t *testing.T) {
 		CausePermissionTimeout: "permission_timeout",
 		CauseWorkflowCancel:    "workflow_cancel",
 		CauseWorkflowTimeout:   "workflow_timeout",
+		// Literal: the string is persisted in harness_interrupt rows (#414).
+		HarnessCause("message_dismissed_prompt"): "message_dismissed_prompt",
 	}
 	for c, s := range want {
 		if string(c) != s {
@@ -1617,11 +1619,35 @@ func TestHarnessCauseReplacesPending(t *testing.T) {
 		{CauseStopButton, CauseWorkflowCancel, true},
 		{CauseTurnLimit, CauseStopButton, true},
 		{CauseTurnLimit, CauseWorkflowTimeout, true},
+		// A web message that dismissed a pending prompt is automatic: it
+		// never replaces an unconsumed stop the user asked for (#414).
+		{CauseStopButton, HarnessCause("message_dismissed_prompt"), false},
+		{CauseTurnLimit, HarnessCause("message_dismissed_prompt"), true},
 	}
 	for _, tc := range cases {
 		if got := tc.next.ReplacesPending(tc.prev); got != tc.want {
 			t.Errorf("%s.ReplacesPending(%s) = %v, want %v", tc.next, tc.prev, got, tc.want)
 		}
+	}
+}
+
+// message_dismissed_prompt is an automatic harness cause: the model is told
+// the dismissal was not the user's decision, and the description stays purely
+// descriptive (behavioral guidance lives in HarnessInterruptContext) (#414).
+func TestMessageDismissedPromptCause(t *testing.T) {
+	c := HarnessCause("message_dismissed_prompt")
+	if c.UserInitiated() {
+		t.Error("message_dismissed_prompt reported UserInitiated")
+	}
+	if ctx := HarnessInterruptContext(c); !strings.Contains(ctx, "NOT the user's decision") || !strings.Contains(ctx, "message_dismissed_prompt") {
+		t.Errorf("context = %q, want the not-the-user framing naming the cause", ctx)
+	}
+	d := strings.ToLower(c.Description())
+	if !strings.Contains(d, "question") || !strings.Contains(d, "permission prompt") {
+		t.Errorf("description = %q, want it to mention the dismissed question or permission prompt", d)
+	}
+	if strings.Contains(d, "re-ask") {
+		t.Errorf("description = %q carries behavioral guidance; keep it descriptive", d)
 	}
 }
 
