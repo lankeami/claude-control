@@ -405,7 +405,7 @@ func TestStopButtonDuringPendingToolCallRecordsCause(t *testing.T) {
 		seed  func(e *questionTestEnv)
 	}{
 		{"permission pending", "input_needed", func(e *questionTestEnv) {
-			e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1), CreatedAt: time.Now()})
+			e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1), CreatedAt: time.Now()})
 		}},
 		{"question pending", "waiting", func(e *questionTestEnv) {
 			e.s.pendingQuestions.Set(e.id, &PendingQuestion{ToolUseID: "toolu_q", Questions: []PendingQuestionItem{storedQuestion(2, false)}, CreatedAt: time.Now()})

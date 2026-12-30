@@ -10,11 +10,11 @@ import (
 )
 
 type PendingPermission struct {
-	ToolName    string          `json:"tool_name"`
-	Description string          `json:"description"`
-	Input       json.RawMessage `json:"input"`
-	ResponseCh  chan string     `json:"-"`
-	CreatedAt   time.Time       `json:"created_at"`
+	ToolName    string               `json:"tool_name"`
+	Description string               `json:"description"`
+	Input       json.RawMessage      `json:"input"`
+	ResponseCh  chan PermissionReply `json:"-"`
+	CreatedAt   time.Time            `json:"created_at"`
 }
 
 type PermissionManager struct {
@@ -52,11 +52,14 @@ func (pm *PermissionManager) DeleteIf(sessionID string, p *PendingPermission) bo
 	return true
 }
 
-// permissionDismissed is sent on a pending request's ResponseCh when the
-// controller dismissed its dialog (a web message's ESC, #414). The waiting
-// long-poll then answers the hook with a harness deny instead of hanging
-// until permissionTimeout.
-const permissionDismissed = "\x00" + string(managed.CauseMessageDismissedPrompt)
+// PermissionReply is the one value sent on a pending request's ResponseCh:
+// a user decision, or Dismissed when the controller dismissed its dialog (a
+// web message's ESC, #414). On a dismissal the waiting long-poll answers the
+// hook with a harness deny instead of hanging until permissionTimeout.
+type PermissionReply struct {
+	Decision  string
+	Dismissed bool
+}
 
 // Dismiss clears the session's pending permission when it is still p and
 // ends its long-poll as a harness deny. Reports whether it dismissed p.
@@ -72,7 +75,7 @@ func (pm *PermissionManager) Dismiss(sessionID string, p *PendingPermission) boo
 		return false
 	}
 	delete(pm.pending, sessionID)
-	p.ResponseCh <- permissionDismissed
+	p.ResponseCh <- PermissionReply{Dismissed: true}
 	return true
 }
 
@@ -87,7 +90,7 @@ func (pm *PermissionManager) Respond(sessionID, decision string) bool {
 		return false
 	}
 	delete(pm.pending, sessionID)
-	p.ResponseCh <- decision
+	p.ResponseCh <- PermissionReply{Decision: decision}
 	return true
 }
 
@@ -115,7 +118,7 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 		ToolName:    req.ToolName,
 		Description: req.Description,
 		Input:       req.Input,
-		ResponseCh:  make(chan string, 1),
+		ResponseCh:  make(chan PermissionReply, 1),
 		CreatedAt:   time.Now(),
 	}
 
@@ -135,8 +138,8 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 	// this long-poll's own cleanups are DeleteIf(pending), so a stale one
 	// never clears a newer request for the same session.
 	select {
-	case decision := <-pending.ResponseCh:
-		writePermissionDecision(w, decision)
+	case reply := <-pending.ResponseCh:
+		writePermissionDecision(w, reply)
 	case <-time.After(permissionTimeout):
 		if !s.permissions.DeleteIf(sessionID, pending) {
 			// Answered or dismissed at the deadline: the remover already
@@ -144,8 +147,8 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 			// means a newer request superseded this one; reply with an
 			// empty body so the hook stays silent.
 			select {
-			case decision := <-pending.ResponseCh:
-				writePermissionDecision(w, decision)
+			case reply := <-pending.ResponseCh:
+				writePermissionDecision(w, reply)
 			default:
 			}
 			return
@@ -171,9 +174,9 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 // writePermissionDecision writes the hook response for a value received on
 // a pending request's ResponseCh: a user decision, or a controller dismissal
 // (whose harness_interrupt notice the dismissal already recorded).
-func writePermissionDecision(w http.ResponseWriter, decision string) {
+func writePermissionDecision(w http.ResponseWriter, reply PermissionReply) {
 	w.Header().Set("Content-Type", "application/json")
-	if decision == permissionDismissed {
+	if reply.Dismissed {
 		json.NewEncoder(w).Encode(map[string]string{
 			"decision": "deny",
 			"reason":   string(managed.CauseMessageDismissedPrompt),
@@ -181,7 +184,7 @@ func writePermissionDecision(w http.ResponseWriter, decision string) {
 		})
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]string{"decision": decision, "source": "user"})
+	json.NewEncoder(w).Encode(map[string]string{"decision": reply.Decision, "source": "user"})
 }
 
 func (s *Server) handlePermissionRespond(w http.ResponseWriter, r *http.Request) {

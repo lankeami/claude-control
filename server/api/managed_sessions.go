@@ -1299,7 +1299,7 @@ func (s *Server) handleSendMessageCodex(w http.ResponseWriter, sess *db.Session,
 				ToolName:    toolName,
 				Description: description,
 				Input:       input,
-				ResponseCh:  make(chan string, 1),
+				ResponseCh:  make(chan PermissionReply, 1),
 				CreatedAt:   time.Now(),
 			}
 			s.permissions.Set(sess.ID, pending)
@@ -1313,10 +1313,10 @@ func (s *Server) handleSendMessageCodex(w http.ResponseWriter, sess *db.Session,
 			broadcaster.Send(string(eventJSON))
 
 			select {
-			case decision := <-pending.ResponseCh:
+			case reply := <-pending.ResponseCh:
 				s.permissions.DeleteIf(sess.ID, pending)
 				_ = s.store.UpdateActivityState(sess.ID, "working")
-				return decision == "allow"
+				return !reply.Dismissed && reply.Decision == "allow"
 			case <-time.After(permissionTimeout):
 				s.permissions.DeleteIf(sess.ID, pending)
 				_ = s.store.UpdateActivityState(sess.ID, "working")

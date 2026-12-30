@@ -351,7 +351,7 @@ func waitPermissionPending(t *testing.T, baseURL, sessionID string) {
 // DeleteIf is compare-and-delete: it only clears the request it was given.
 func TestPermissionManagerDeleteIf(t *testing.T) {
 	pm := NewPermissionManager()
-	p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1)}
+	p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1)}
 
 	if pm.DeleteIf("s1", p) {
 		t.Error("DeleteIf with nothing pending returned true")
@@ -360,7 +360,7 @@ func TestPermissionManagerDeleteIf(t *testing.T) {
 	if pm.DeleteIf("s1", nil) {
 		t.Error("DeleteIf(nil) returned true")
 	}
-	newer := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan string, 1)}
+	newer := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan PermissionReply, 1)}
 	pm.Set("s1", newer)
 	if pm.DeleteIf("s1", p) {
 		t.Error("DeleteIf with a superseded request returned true")
@@ -379,8 +379,8 @@ func TestPermissionManagerDeleteIf(t *testing.T) {
 // Dismiss is compare-and-delete plus exactly one harness value on the
 // request's channel, sent before it returns.
 func TestPermissionManagerDismiss(t *testing.T) {
-	p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1)}
-	other := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan string, 1)}
+	p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1)}
+	other := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan PermissionReply, 1)}
 	cases := []struct {
 		name     string
 		pending  *PendingPermission // what Set stores (nil: nothing pending)
@@ -413,8 +413,8 @@ func TestPermissionManagerDismiss(t *testing.T) {
 			}
 			select {
 			case v := <-p.ResponseCh:
-				if !tc.want || v != permissionDismissed {
-					t.Errorf("ResponseCh got %q (dismissed=%v)", v, tc.want)
+				if !tc.want || v != (PermissionReply{Dismissed: true}) {
+					t.Errorf("ResponseCh got %+v (dismissed=%v)", v, tc.want)
 				}
 			default:
 				if tc.want {
@@ -423,7 +423,7 @@ func TestPermissionManagerDismiss(t *testing.T) {
 			}
 			select {
 			case v := <-other.ResponseCh:
-				t.Errorf("other request received %q", v)
+				t.Errorf("other request received %+v", v)
 			default:
 			}
 		})
@@ -438,7 +438,7 @@ func TestPermissionManagerRespond(t *testing.T) {
 	if pm.Respond("s1", "allow") {
 		t.Error("Respond with nothing pending returned true")
 	}
-	p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1)}
+	p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1)}
 	pm.Set("s1", p)
 	if !pm.Respond("s1", "deny") {
 		t.Fatal("Respond with a pending request returned false")
@@ -448,8 +448,8 @@ func TestPermissionManagerRespond(t *testing.T) {
 	}
 	select {
 	case v := <-p.ResponseCh:
-		if v != "deny" {
-			t.Errorf("ResponseCh = %q, want deny", v)
+		if v != (PermissionReply{Decision: "deny"}) {
+			t.Errorf("ResponseCh = %+v, want deny", v)
 		}
 	default:
 		t.Fatal("decision not buffered on ResponseCh after Respond")

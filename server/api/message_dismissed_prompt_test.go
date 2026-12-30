@@ -144,7 +144,7 @@ func seedQuestion(e *questionTestEnv) {
 }
 
 func seedPermission(e *questionTestEnv) {
-	e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1), CreatedAt: time.Now()})
+	e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1), CreatedAt: time.Now()})
 }
 
 func questionGone(e *questionTestEnv) bool   { return e.s.pendingQuestions.Get(e.id) == nil }
@@ -285,7 +285,7 @@ func TestWebMessageWhenDismissInterruptFailsStillSends(t *testing.T) {
 func TestWebMessageWithNoRunningProcessRecordsNoHarnessCause(t *testing.T) {
 	e := newInteractiveSendEnv(t, "idle", false)
 	e.s.pendingQuestions.Set(e.id, &PendingQuestion{ToolUseID: "toolu_q", Questions: []PendingQuestionItem{storedQuestion(2, false)}, CreatedAt: time.Now()})
-	perm := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1), CreatedAt: time.Now()}
+	perm := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1), CreatedAt: time.Now()}
 	e.s.permissions.Set(e.id, perm)
 
 	rec := e.send(t, "hello")
@@ -308,7 +308,7 @@ func TestWebMessageWithNoRunningProcessRecordsNoHarnessCause(t *testing.T) {
 	}
 	select {
 	case d := <-perm.ResponseCh:
-		t.Errorf("permission answered with %q although nothing was dismissed", d)
+		t.Errorf("permission answered with %+v although nothing was dismissed", d)
 	default:
 	}
 }
@@ -491,7 +491,7 @@ func TestPermissionLongPollTimeoutKeepsNewerRequest(t *testing.T) {
 	t.Cleanup(func() { permissionTimeout = orig })
 	e := newInteractiveSendEnv(t, "waiting", true)
 	_, done := e.startPermissionLongPoll(t)
-	newer := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan string, 1), CreatedAt: time.Now()}
+	newer := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan PermissionReply, 1), CreatedAt: time.Now()}
 	e.s.permissions.Set(e.id, newer)
 
 	var rec *httptest.ResponseRecorder
@@ -572,7 +572,7 @@ func TestPermissionRespondAfterDismissReturnsPromptly(t *testing.T) {
 func TestPermissionRespondDismissRace(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		pm := NewPermissionManager()
-		p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1)}
+		p := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1)}
 		pm.Set("s1", p)
 		var wg sync.WaitGroup
 		var responded, dismissed bool
@@ -589,14 +589,14 @@ func TestPermissionRespondDismissRace(t *testing.T) {
 		if responded == dismissed {
 			t.Fatalf("responded=%v dismissed=%v, want exactly one winner", responded, dismissed)
 		}
-		want := "allow"
+		want := PermissionReply{Decision: "allow"}
 		if dismissed {
-			want = permissionDismissed
+			want = PermissionReply{Dismissed: true}
 		}
 		select {
 		case got := <-p.ResponseCh:
 			if got != want {
-				t.Fatalf("ResponseCh value = %q, want %q", got, want)
+				t.Fatalf("ResponseCh value = %+v, want %+v", got, want)
 			}
 		default:
 			t.Fatal("winner sent nothing on ResponseCh")
