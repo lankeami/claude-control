@@ -1,6 +1,7 @@
 package managed
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -264,6 +265,28 @@ func TestFailedExitWriteRecordsNoShutdownNote(t *testing.T) {
 	}
 	if reason, ok := m.ConsumeHarnessShutdown("s-failed-write"); ok {
 		t.Fatalf("failed /exit write recorded a %q shutdown note", reason)
+	}
+}
+
+// Review round 3 (#422): positive control for the failed-write test. The
+// same hand-built proc with a working PTY records the note, so the writeErr
+// gate is what suppresses it there.
+func TestSuccessfulExitWriteRecordsShutdownNote(t *testing.T) {
+	m := newTestManager("cat")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close(); w.Close() })
+	go func() { _, _ = io.Copy(io.Discard, r) }()
+	done := make(chan struct{})
+	close(done)
+	proc := &InteractiveProc{PTY: w, Done: done}
+	if err := m.shutdownInteractiveLocked("s-ok-write", proc, time.Second, ShutdownReasonIdleReap); err != nil {
+		t.Fatal(err)
+	}
+	if reason, ok := m.ConsumeHarnessShutdown("s-ok-write"); !ok || reason != ShutdownReasonIdleReap {
+		t.Fatalf("successful /exit write note = (%q, %v), want (%q, true)", reason, ok, ShutdownReasonIdleReap)
 	}
 }
 
