@@ -480,3 +480,36 @@ func TestInterruptManagedSessionLabelsWorkflowCancel(t *testing.T) {
 		})
 	}
 }
+
+// TestInterruptManagedSessionIdleRecordsNoCause: when the workflow engine
+// interrupts a session that has no turn running, the ESC is still sent but no
+// harness cause, row or SSE event is recorded, so a sticky workflow_cancel
+// cannot attach itself to the next, unrelated prompt (#410 review).
+func TestInterruptManagedSessionIdleRecordsNoCause(t *testing.T) {
+	for _, cause := range []managed.HarnessCause{managed.CauseWorkflowCancel, managed.CauseWorkflowTimeout} {
+		t.Run(string(cause), func(t *testing.T) {
+			_, s, mock, _ := setupInterruptTest(t)
+			sess, err := s.store.CreateManagedSession("/tmp/wf-idle-"+string(cause), `["Bash"]`, 50, 5.0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.store.UpdateActivityState(sess.ID, "waiting")
+			mock.SetInteractiveRunning(sess.ID, true)
+			if err := s.interruptManagedSession(sess.ID, cause); err != nil {
+				t.Fatal(err)
+			}
+			if n := mock.InterruptInteractiveCount(); n != 1 {
+				t.Fatalf("InterruptInteractive calls = %d, want 1 (ESC still sent)", n)
+			}
+			if c := mock.InterruptCausesCopy(); len(c) != 0 {
+				t.Fatalf("harness causes = %v, want none while idle", c)
+			}
+			msgs, _ := s.store.ListMessages(sess.ID)
+			for _, m := range msgs {
+				if m.Role == "harness_interrupt" {
+					t.Fatalf("idle interrupt persisted a harness_interrupt row: %q", m.Content)
+				}
+			}
+		})
+	}
+}

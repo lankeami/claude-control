@@ -83,3 +83,22 @@ test('index.html loads the module and renders a distinct notice; app.js wires SS
   const css = readFileSync(join(dir, 'style.css'), 'utf8');
   assert.match(css, /\.harness-interrupt-msg/);
 });
+
+test('catch-all chat bubble excludes every role that has its own template', () => {
+  const html = readFileSync(join(dir, 'index.html'), 'utf8');
+  const dedicated = [...new Set([...html.matchAll(/x-if="msg\.role === '([a-z_]+)'/g)].map(m => m[1]))];
+  assert.ok(dedicated.includes('harness_interrupt'), 'harness_interrupt must have its own template');
+  const catchAll = html.match(/x-if="(!msg\.isAutoContinue[^"]*)"/);
+  assert.ok(catchAll, 'catch-all chat bubble template not found');
+  for (const role of dedicated) {
+    assert.ok(catchAll[1].includes(`msg.role !== '${role}'`),
+      `catch-all bubble does not exclude '${role}', so it would render twice`);
+  }
+});
+
+test('app.js history filter keeps harness_interrupt rows in its own clause', () => {
+  const app = readFileSync(join(dir, 'app.js'), 'utf8');
+  const filter = app.match(/\.filter\(m => (m\.role === 'user'[^\n]*)\)\s*$/m);
+  assert.ok(filter, 'history filter not found');
+  assert.match(filter[1], /\|\| m\.role === 'harness_interrupt' \|\|/);
+});

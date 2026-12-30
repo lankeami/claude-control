@@ -268,6 +268,17 @@ drain:
 	if events != 1 {
 		t.Errorf("harness_interrupt SSE events = %d, want 1", events)
 	}
+	// A permission timeout is answered through the hook's labeled deny: no
+	// ESC is sent and no UserPromptSubmit cause is left pending.
+	if n := mock.InterruptInteractiveCount(); n != 0 {
+		t.Errorf("InterruptInteractive calls = %d, want 0", n)
+	}
+	if c := mock.InterruptCausesCopy(); len(c) != 0 {
+		t.Errorf("harness interrupt causes = %v, want none", c)
+	}
+	if c, ok := mock.ConsumeHarnessInterrupt(sess.ID); ok {
+		t.Errorf("pending harness cause %q after a permission timeout, want none", c)
+	}
 }
 
 // An explicit Deny from the web UI card stays labeled as a user decision.
