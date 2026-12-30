@@ -972,6 +972,13 @@ func (c HarnessCause) Valid() bool {
 	return false
 }
 
+// UserInitiated reports whether the interrupt was a stop someone asked for
+// through the controller (stop button, workflow agent cancel) rather than an
+// automatic controller action such as the turn limit.
+func (c HarnessCause) UserInitiated() bool {
+	return c == CauseStopButton || c == CauseWorkflowCancel
+}
+
 // Description returns a short human-readable explanation of the cause.
 func (c HarnessCause) Description() string {
 	switch c {
@@ -994,7 +1001,17 @@ func (c HarnessCause) Description() string {
 // HarnessInterruptContext is the text injected into the model's context
 // after a controller-originated interrupt, so the CLI's standard "the user
 // does not want to proceed" rejection is not mistaken for a user decision.
+// A stop the user asked for through the controller (stop button, workflow
+// agent cancel) is a real decision, so it gets its own text: the model must
+// not resume or retry the stopped action without explicit confirmation.
 func HarnessInterruptContext(cause HarnessCause) string {
+	if cause.UserInitiated() {
+		return fmt.Sprintf("Note from the claude-controller harness: the most recent tool rejection or "+
+			"\"Request interrupted by user\" message came from a deliberate stop requested through the "+
+			"claude-controller app (cause: %s - %s). Treat it as a real decision to halt: do not retry or "+
+			"resume the stopped action unless the user gives explicit confirmation.",
+			string(cause), cause.Description())
+	}
 	return fmt.Sprintf("Note from the claude-controller harness: the most recent tool rejection or "+
 		"\"Request interrupted by user\" message was caused by the claude-controller harness, "+
 		"not the user (cause: %s - %s). It was NOT the user's decision. Do not treat it as the "+
