@@ -42,6 +42,17 @@ const (
 	serverLogMaxBackups = 5
 )
 
+// setupLogFile opens the rotating server log under cfgDir and returns a
+// writer that sends log output to both stderr and that file, plus a func that
+// closes the file (issue #416).
+func setupLogFile(cfgDir string) (io.Writer, func(), error) {
+	lw, err := logfile.New(filepath.Join(cfgDir, serverLogRelPath), serverLogMaxBytes, serverLogMaxBackups)
+	if err != nil {
+		return nil, nil, err
+	}
+	return io.MultiWriter(os.Stderr, lw), func() { _ = lw.Close() }, nil
+}
+
 func main() {
 	if len(os.Args) >= 2 && os.Args[1] == "mcp-bridge" {
 		bridgeFlags := flag.NewFlagSet("mcp-bridge", flag.ExitOnError)
@@ -123,11 +134,11 @@ func main() {
 	// explained after the launching terminal is gone (issue #416).
 	if cfgDir, err := instance.ConfigDir(*instanceName); err != nil {
 		log.Printf("Warning: no log file (config dir: %v)", err)
-	} else if lw, err := logfile.New(filepath.Join(cfgDir, serverLogRelPath), serverLogMaxBytes, serverLogMaxBackups); err != nil {
+	} else if w, closeLog, err := setupLogFile(cfgDir); err != nil {
 		log.Printf("Warning: failed to open log file: %v", err)
 	} else {
-		defer lw.Close()
-		log.SetOutput(io.MultiWriter(os.Stderr, lw))
+		defer closeLog()
+		log.SetOutput(w)
 	}
 
 	if *dbPath == "" {
