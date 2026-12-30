@@ -39,8 +39,7 @@ func WireReaper(mgr *managed.Manager, store *db.Store) {
 	})
 
 	mgr.SetReapCallback(func(sessionID string, idleFor time.Duration) {
-		content := fmt.Sprintf("Session %s reaped after %s idle (no turn or background activity within the idle window)",
-			sessionID, idleFor.Round(time.Second))
+		content := reapNoticeText(sessionID, idleFor)
 		if _, err := store.CreateMessage(sessionID, "system", content, 0); err != nil {
 			log.Printf("failed to record reap for session %s: %v", sessionID, err)
 		}
@@ -59,4 +58,34 @@ func WireReaper(mgr *managed.Manager, store *db.Store) {
 		}
 		mgr.GetBroadcaster(sessionID).Send(string(evt))
 	})
+}
+
+// reapNoticeText is the user-facing reap message, persisted as the session's
+// system row. reap-notice.js builds the identical string for the live SSE
+// notice from the event's session_id and idle_seconds, so a reload shows the
+// same text the user saw live.
+func reapNoticeText(sessionID string, idleFor time.Duration) string {
+	idle := "being idle"
+	if secs := int64(idleFor.Round(time.Second) / time.Second); secs > 0 {
+		idle = formatIdleDuration(secs) + " idle"
+	}
+	return fmt.Sprintf("Session closed after %s - your next message will resume it (session %s)", idle, sessionID)
+}
+
+// formatIdleDuration mirrors formatIdleDuration in reap-notice.js:
+// "3h 2m", "3h", "30m 24s", "30m", "45s".
+func formatIdleDuration(secs int64) string {
+	h, m, s := secs/3600, (secs%3600)/60, secs%60
+	switch {
+	case h > 0 && m > 0:
+		return fmt.Sprintf("%dh %dm", h, m)
+	case h > 0:
+		return fmt.Sprintf("%dh", h)
+	case m > 0 && s > 0:
+		return fmt.Sprintf("%dm %ds", m, s)
+	case m > 0:
+		return fmt.Sprintf("%dm", m)
+	default:
+		return fmt.Sprintf("%ds", s)
+	}
 }

@@ -15,8 +15,22 @@ test('formats idle seconds as a compact duration', () => {
 });
 
 test('builds the reap notice for a reap event', () => {
-  const text = reapNoticeText({ type: 'system', reaped: true, session_id: 's1', idle_seconds: 1824 });
+  const text = reapNoticeText({ type: 'system', reaped: true, idle_seconds: 1824 });
   assert.equal(text, 'Session closed after 30m 24s idle - your next message will resume it');
+});
+
+test('live notice matches the persisted reap row (server reapNoticeText)', () => {
+  // Same inputs and strings as TestReapNoticeTextMatchesLiveNotice in reaper_test.go.
+  const cases = [
+    [1824, 'Session closed after 30m 24s idle - your next message will resume it (session s1)'],
+    [1800, 'Session closed after 30m idle - your next message will resume it (session s1)'],
+    [3 * 3600 + 125, 'Session closed after 3h 2m idle - your next message will resume it (session s1)'],
+    [45, 'Session closed after 45s idle - your next message will resume it (session s1)'],
+    [0, 'Session closed after being idle - your next message will resume it (session s1)'],
+  ];
+  for (const [secs, want] of cases) {
+    assert.equal(reapNoticeText({ type: 'system', reaped: true, session_id: 's1', idle_seconds: secs }), want);
+  }
 });
 
 test('non-reap system events produce no notice (unknown fields are no-ops)', () => {

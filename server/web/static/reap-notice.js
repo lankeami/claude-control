@@ -23,7 +23,11 @@ export function reapNoticeText(evt) {
   const idle = Number.isFinite(secs) && secs > 0
     ? `${formatIdleDuration(secs)} idle`
     : 'being idle';
-  return `Session closed after ${idle} - your next message will resume it`;
+  // Same text the server persists (reapNoticeText in reaper.go).
+  const who = typeof evt.session_id === 'string' && evt.session_id
+    ? ` (session ${evt.session_id})`
+    : '';
+  return `Session closed after ${idle} - your next message will resume it${who}`;
 }
 
 if (typeof window !== 'undefined') {

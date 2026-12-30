@@ -259,3 +259,25 @@ drain:
 		t.Errorf("activity_state = %q, want working", got.ActivityState)
 	}
 }
+
+// Review round 1 (issue #390): the persisted reap row and the live notice
+// built by reap-notice.js must read the same. reap-notice.test.mjs pins the
+// identical strings for the same inputs.
+func TestReapNoticeTextMatchesLiveNotice(t *testing.T) {
+	cases := []struct {
+		id   string
+		idle time.Duration
+		want string
+	}{
+		{"s1", 1824 * time.Second, "Session closed after 30m 24s idle - your next message will resume it (session s1)"},
+		{"s1", 1800 * time.Second, "Session closed after 30m idle - your next message will resume it (session s1)"},
+		{"s1", 3*time.Hour + 2*time.Minute + 5*time.Second, "Session closed after 3h 2m idle - your next message will resume it (session s1)"},
+		{"s1", 45 * time.Second, "Session closed after 45s idle - your next message will resume it (session s1)"},
+		{"s1", 200 * time.Millisecond, "Session closed after being idle - your next message will resume it (session s1)"},
+	}
+	for _, c := range cases {
+		if got := reapNoticeText(c.id, c.idle); got != c.want {
+			t.Errorf("reapNoticeText(%q, %v) = %q, want %q", c.id, c.idle, got, c.want)
+		}
+	}
+}
