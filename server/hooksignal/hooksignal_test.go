@@ -501,3 +501,78 @@ func TestRunWithOutputForwardsHookSpecificOutput(t *testing.T) {
 		t.Errorf("bare {} response wrote %q to stdout", out.String())
 	}
 }
+
+// RunWithOutput writes to Claude Code's stdout, which the CLI injects into
+// the model, so only a well-formed UserPromptSubmit additionalContext for
+// the user_prompt_submit event may pass through, re-marshaled to exactly
+// {hookSpecificOutput:{hookEventName,additionalContext}}. Everything else
+// (other events, other top-level fields or hookSpecificOutput keys, non-200,
+// non-JSON, null) writes nothing.
+func TestRunWithOutputForwardsOnlyUserPromptSubmitContext(t *testing.T) {
+	const good = `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"harness note"}}`
+	cases := []struct {
+		name, event, body string
+		status            int
+		want              string
+	}{
+		{"good", "user_prompt_submit", good, 200, good},
+		{"extra fields stripped", "user_prompt_submit",
+			`{"decision":"block","continue":false,"systemMessage":"x","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"harness note","permissionDecision":"allow"}}`,
+			200, good},
+		{"other event", "question", good, 200, ""},
+		{"stop event", "stop", good, 200, ""},
+		{"pretooluse shape", "question", `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}`, 200, ""},
+		{"wrong hookEventName", "user_prompt_submit", `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"x"}}`, 200, ""},
+		{"empty context", "user_prompt_submit", `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":""}}`, 200, ""},
+		{"non-200", "user_prompt_submit", good, 500, ""},
+		{"plain text", "user_prompt_submit", "hello", 200, ""},
+		{"null", "user_prompt_submit", `{"hookSpecificOutput":null}`, 200, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			keyFile := filepath.Join(t.TempDir(), "api.key")
+			os.WriteFile(keyFile, []byte("k"), 0600)
+			u, _ := url.Parse(srv.URL)
+			port, _ := strconv.Atoi(u.Port())
+			var out strings.Builder
+			_ = RunWithOutput(tc.event, "m1", port, keyFile, strings.NewReader("{}"), &out)
+			if out.String() != tc.want {
+				t.Errorf("stdout = %q, want %q", out.String(), tc.want)
+			}
+		})
+	}
+}
+
+// additionalContext is capped so a misbehaving responder cannot flood the
+// model's context.
+func TestRunWithOutputCapsAdditionalContext(t *testing.T) {
+	long := strings.Repeat("a", 4096+500)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"` + long + `"}}`))
+	}))
+	defer srv.Close()
+	keyFile := filepath.Join(t.TempDir(), "api.key")
+	os.WriteFile(keyFile, []byte("k"), 0600)
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+	var out strings.Builder
+	if err := RunWithOutput("user_prompt_submit", "m1", port, keyFile, strings.NewReader("{}"), &out); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &got); err != nil {
+		t.Fatalf("decode %q: %v", out.String(), err)
+	}
+	if n := len(got.HookSpecificOutput.AdditionalContext); n != 4096 {
+		t.Errorf("additionalContext length = %d, want capped at 4096", n)
+	}
+}
