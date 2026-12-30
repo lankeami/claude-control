@@ -1273,7 +1273,7 @@ func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration,
 	if !stillIdle {
 		return false
 	}
-	_ = m.shutdownInteractiveLocked(sessionID, proc, 10*time.Second, "idle reap")
+	_ = m.shutdownInteractiveLocked(sessionID, proc, 10*time.Second, ShutdownReasonIdleReap)
 	if onReap != nil {
 		onReap()
 	}

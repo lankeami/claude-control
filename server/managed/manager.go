@@ -288,6 +288,8 @@ const (
 	ShutdownReasonClear  = "clear"
 	ShutdownReasonResume = "resume"
 	ShutdownReasonDelete = "delete"
+	// ShutdownReasonIdleReap is the cause the idle reaper records.
+	ShutdownReasonIdleReap = "idle reap"
 	// ShutdownReasonServer is the cause ShutdownAll reports.
 	ShutdownReasonServer = "server shutdown"
 )
