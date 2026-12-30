@@ -17,11 +17,15 @@ const CAUSE_LABELS = {
 
 export function harnessCauseLabel(cause) {
   if (typeof cause !== 'string' || !cause) return 'unknown cause';
-  return Object.prototype.hasOwnProperty.call(CAUSE_LABELS, cause) ? CAUSE_LABELS[cause] : cause;
+  // Never echo an unrecognized cause into the notice (mirrors the Go side's
+  // HarnessCause.Valid() check).
+  return Object.prototype.hasOwnProperty.call(CAUSE_LABELS, cause) ? CAUSE_LABELS[cause] : 'unknown cause';
 }
 
+// A permission timeout sends no ESC: the controller denied one tool call.
 export function harnessInterruptNoticeText(cause) {
-  return `Interrupted by controller: ${harnessCauseLabel(cause)}`;
+  const verb = cause === 'permission_timeout' ? 'Denied' : 'Interrupted';
+  return `${verb} by controller: ${harnessCauseLabel(cause)}`;
 }
 
 export function harnessInterruptFromEvent(evt, timestamp) {

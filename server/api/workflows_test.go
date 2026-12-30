@@ -226,7 +226,17 @@ func TestInterruptEndpoint(t *testing.T) {
 	defer func() { managed.InterruptStatusTimeout = old }()
 
 	t.Run("200 success, soft timeout still 200", func(t *testing.T) {
-		ts, _, mock, sid := setupInterruptTest(t)
+		ts, s, mock, _ := setupInterruptTest(t)
+		// A real session with a running turn, so the cancel is labeled (an
+		// idle or unknown session records no cause).
+		sess, err := s.store.CreateManagedSession("/tmp/wf-interrupt", `["Bash"]`, 50, 5.0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sid := sess.ID
+		v, _ := s.workflowRuns.LoadAndDelete("sess1")
+		s.workflowRuns.Store(sid, v)
+		s.store.UpdateActivityState(sid, "working")
 		mock.SetInteractiveRunning(sid, true)
 		resp := postInterrupt(t, ts, "run1", "a-run", `{"reason":"User triggered"}`)
 		if resp.StatusCode != http.StatusOK {

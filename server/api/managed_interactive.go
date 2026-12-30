@@ -1238,11 +1238,28 @@ func (s *Server) interruptInteractiveWithCause(sessionID string, cause managed.H
 	return nil
 }
 
+// harnessInterrupt is the single entry point for every controller-originated
+// ESC (stop button, workflow engine, workflow agent cancel). With no turn
+// running the ESC is still sent, but no harness cause is recorded: there is
+// no rejection to relabel, and a pending "do not retry" cause would be
+// attached to the next, unrelated prompt.
+func (s *Server) harnessInterrupt(sessionID string, cause managed.HarnessCause) error {
+	if !s.sessionTurnActive(sessionID) {
+		return s.manager.InterruptInteractive(sessionID)
+	}
+	return s.interruptInteractiveWithCause(sessionID, cause)
+}
+
 // recordHarnessInterruptEvent persists and broadcasts a harness interrupt.
 // The row's content is structured JSON {"cause","message"} (the SSE event
 // minus its type), so clients read the cause without parsing prose.
 func (s *Server) recordHarnessInterruptEvent(sessionID string, cause managed.HarnessCause) {
-	message := fmt.Sprintf("Interrupted by the claude-controller harness (%s): %s", cause, cause.Description())
+	// A permission timeout sends no ESC: it denies one tool call.
+	verb := "Interrupted"
+	if cause == managed.CausePermissionTimeout {
+		verb = "Denied"
+	}
+	message := fmt.Sprintf("%s by the claude-controller harness (%s): %s", verb, cause, cause.Description())
 	content, _ := json.Marshal(map[string]string{
 		"cause":   string(cause),
 		"message": message,

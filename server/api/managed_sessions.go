@@ -663,14 +663,7 @@ func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if s.manager.IsInteractiveRunning(sessionID) {
-		// With no turn running the ESC is still sent, but no harness cause is
-		// recorded: there is no rejection to relabel, and a pending "do not
-		// retry" cause would be attached to the next, unrelated prompt.
-		interrupt := func() error { return s.interruptInteractiveWithCause(sessionID, managed.CauseStopButton) }
-		if !s.sessionTurnActive(sessionID) {
-			interrupt = func() error { return s.manager.InterruptInteractive(sessionID) }
-		}
-		if err := interrupt(); err != nil {
+		if err := s.harnessInterrupt(sessionID, managed.CauseStopButton); err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}

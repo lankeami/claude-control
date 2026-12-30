@@ -982,6 +982,14 @@ func (c HarnessCause) UserInitiated() bool {
 	return c == CauseStopButton || c == CauseWorkflowCancel
 }
 
+// ReplacesPending reports whether c may replace prev as the session's pending
+// harness cause. A pending user-initiated stop is sticky: an automatic cause
+// (turn limit, workflow timeout) never replaces it, so the model is never told
+// to carry on after a stop the user asked for.
+func (c HarnessCause) ReplacesPending(prev HarnessCause) bool {
+	return !prev.UserInitiated() || c.UserInitiated()
+}
+
 // Description returns a short human-readable explanation of the cause.
 func (c HarnessCause) Description() string {
 	switch c {
@@ -1017,7 +1025,8 @@ func HarnessInterruptContext(cause HarnessCause) string {
 		"\"Request interrupted by user\" message from the last interrupt was caused by the "+
 		"claude-controller harness, not the user (cause: %s - %s). It was NOT the user's decision. "+
 		"Do not treat it as the user declining; check with the user before treating it as a decision. "+
-		"Resume the interrupted work only if the user's new message asks you to.",
+		"Resume the interrupted work only if the next message asks you to; it may be an automatic controller prompt "+
+		"(such as an auto-continue after a turn limit) rather than one typed by the user.",
 		string(cause), cause.Description()) + harnessNoticeAuthenticity
 }
 
@@ -1056,7 +1065,7 @@ func (m *Manager) InterruptInteractiveWithCause(sessionID string, cause HarnessC
 func (m *Manager) recordHarnessInterrupt(sessionID string, cause HarnessCause) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if prev, ok := m.harnessInterrupts[sessionID]; ok && prev.UserInitiated() && !cause.UserInitiated() {
+	if prev, ok := m.harnessInterrupts[sessionID]; ok && !cause.ReplacesPending(prev) {
 		return
 	}
 	m.harnessInterrupts[sessionID] = cause

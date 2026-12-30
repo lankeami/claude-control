@@ -321,11 +321,7 @@ func (s *Server) interruptManagedSession(sessionID string, cause managed.Harness
 		return nil
 	}
 	if s.manager.IsInteractiveRunning(sessionID) {
-		// No turn running: send the ESC, but record no cause (see handleInterrupt).
-		if !s.sessionTurnActive(sessionID) {
-			return s.manager.InterruptInteractive(sessionID)
-		}
-		return s.interruptInteractiveWithCause(sessionID, cause)
+		return s.harnessInterrupt(sessionID, cause)
 	}
 	return s.manager.Interrupt(sessionID)
 }
@@ -517,9 +513,9 @@ func (s *Server) getWorkflowTranscript(w http.ResponseWriter, r *http.Request) {
 }
 
 // harnessAgentSignaler routes managed.InterruptAgent's ESC through
-// Server.interruptInteractiveWithCause, so a workflow agent cancelled via the
-// agent-interrupt endpoint gets the same persisted harness_interrupt row and
-// SSE notice as every other harness interrupt.
+// Server.harnessInterrupt, so a workflow agent cancelled via the
+// agent-interrupt endpoint gets the same no-active-turn gate, persisted
+// harness_interrupt row and SSE notice as every other harness interrupt.
 type harnessAgentSignaler struct{ s *Server }
 
 func (h harnessAgentSignaler) IsInteractiveRunning(id string) bool {
@@ -527,7 +523,7 @@ func (h harnessAgentSignaler) IsInteractiveRunning(id string) bool {
 }
 
 func (h harnessAgentSignaler) InterruptInteractiveWithCause(id string, cause managed.HarnessCause) error {
-	return h.s.interruptInteractiveWithCause(id, cause)
+	return h.s.harnessInterrupt(id, cause)
 }
 
 func (h harnessAgentSignaler) IsRunning(id string) bool { return h.s.manager.IsRunning(id) }
