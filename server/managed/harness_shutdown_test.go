@@ -318,3 +318,22 @@ func TestKillAfterReapAndRespawnRecordsKillNote(t *testing.T) {
 		t.Fatalf("note = (%q, %v), want (%q, true)", r, ok, ShutdownReasonKill)
 	}
 }
+
+// Review round 3 (#422): a CLI that never acts on /exit is killed at the
+// timeout. It may never record that /exit in its transcript, so a note
+// claiming "the most recent /exit was the harness's" could point at an
+// earlier /exit the user really ran. No note is recorded on a timeout kill.
+func TestTimeoutKillRecordsNoShutdownNote(t *testing.T) {
+	isolateClaudeConfig(t)
+	m := newTestManager("cat") // cat never exits on /exit
+	id := "s-timeout-kill"
+	if _, err := m.EnsureInteractive(id, InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.TeardownWithReason(id, 200*time.Millisecond, ShutdownReasonKill); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := m.ConsumeHarnessShutdown(id); ok {
+		t.Fatalf("timeout kill recorded a %q shutdown note for an /exit the CLI never processed", r)
+	}
+}
