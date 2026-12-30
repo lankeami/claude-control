@@ -405,7 +405,7 @@ func (s *Server) interruptWorkflowAgent(w http.ResponseWriter, r *http.Request) 
 		target.RunDir = filepath.Join(managed.WorkflowsDirForTranscript(tp), runID)
 	}
 
-	res, err := managed.InterruptAgent(s.manager, target, req.Reason)
+	res, err := managed.InterruptAgent(harnessAgentSignaler{s}, target, req.Reason)
 	if err != nil {
 		if errors.Is(err, managed.ErrSessionNotRunning) {
 			log.Printf("workflow %s agent %s: interrupt rejected: %v", runID, agentID, err)
@@ -509,3 +509,21 @@ func (s *Server) getWorkflowTranscript(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(result)
 }
+
+// harnessAgentSignaler routes managed.InterruptAgent's ESC through
+// Server.interruptInteractiveWithCause, so a workflow agent cancelled via the
+// agent-interrupt endpoint gets the same persisted harness_interrupt row and
+// SSE notice as every other harness interrupt.
+type harnessAgentSignaler struct{ s *Server }
+
+func (h harnessAgentSignaler) IsInteractiveRunning(id string) bool {
+	return h.s.manager.IsInteractiveRunning(id)
+}
+
+func (h harnessAgentSignaler) InterruptInteractiveWithCause(id string, cause managed.HarnessCause) error {
+	return h.s.interruptInteractiveWithCause(id, cause)
+}
+
+func (h harnessAgentSignaler) IsRunning(id string) bool { return h.s.manager.IsRunning(id) }
+
+func (h harnessAgentSignaler) Interrupt(id string) error { return h.s.manager.Interrupt(id) }
