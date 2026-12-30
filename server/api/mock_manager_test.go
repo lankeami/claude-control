@@ -245,6 +245,11 @@ func (m *MockManager) InterruptInteractiveWithCause(sessionID string, cause mana
 	if m.pendingHarness == nil {
 		m.pendingHarness = make(map[string]managed.HarnessCause)
 	}
+	// Mirror managed.Manager: a pending user-initiated stop is not
+	// overwritten by a later automatic cause.
+	if prev, ok := m.pendingHarness[sessionID]; ok && prev.UserInitiated() && !cause.UserInitiated() {
+		return nil
+	}
 	m.pendingHarness[sessionID] = cause
 	return nil
 }
