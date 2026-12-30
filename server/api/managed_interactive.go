@@ -335,6 +335,7 @@ func (s *Server) handleSendMessageInteractive(w http.ResponseWriter, sess *db.Se
 	// Waits out an in-progress idle reap (issue #390) so its idle reset and
 	// "session closed" notice land before this message, never after it.
 	s.manager.MarkInteractiveRequest(sessionID)
+	s.labelDismissedToolCall(sessionID)
 	_, _ = s.store.CreateMessage(sessionID, "user", displayMsg, 0)
 	_ = s.store.Heartbeat(sessionID)
 	_ = s.store.UpdateActivityState(sessionID, "working")
@@ -1236,6 +1237,23 @@ func (s *Server) interruptInteractiveWithCause(sessionID string, cause managed.H
 	}
 	s.recordHarnessInterruptEvent(sessionID, cause)
 	return nil
+}
+
+// labelDismissedToolCall handles a web message sent while an AskUserQuestion
+// or relayed permission request is pending (#414). SendPrompt's ESC would
+// dismiss that dialog and the CLI would record it as the user declining, so
+// the dialog is dismissed here as a labeled harness interrupt instead: the
+// cause is persisted, broadcast, and delivered to the model with the new
+// prompt's UserPromptSubmit hook. The prompt's own ESC is then a no-op.
+func (s *Server) labelDismissedToolCall(sessionID string) {
+	pending := (s.pendingQuestions != nil && s.pendingQuestions.Get(sessionID) != nil) ||
+		(s.permissions != nil && s.permissions.Get(sessionID) != nil)
+	if !pending || !s.manager.IsInteractiveRunning(sessionID) {
+		return
+	}
+	if err := s.interruptInteractiveWithCause(sessionID, managed.CauseMessageDismissedQuestion); err != nil {
+		log.Printf("session %s: failed to dismiss pending tool call before message: %v", sessionID, err)
+	}
 }
 
 // harnessInterrupt is the single entry point for every controller-originated
