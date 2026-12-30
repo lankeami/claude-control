@@ -1007,17 +1007,18 @@ func (c HarnessCause) Description() string {
 // not resume or retry the stopped action without explicit confirmation.
 func HarnessInterruptContext(cause HarnessCause) string {
 	if cause.UserInitiated() {
-		return fmt.Sprintf("Note from the claude-controller harness: the most recent tool rejection or "+
-			"\"Request interrupted by user\" message came from a deliberate stop requested through the "+
-			"claude-controller app (cause: %s - %s). Treat it as a real decision to halt: do not retry or "+
-			"resume the stopped action unless the user gives explicit confirmation.",
+		return fmt.Sprintf("Note from the claude-controller harness: any earlier tool rejection or "+
+			"\"Request interrupted by user\" message from the last interrupt came from a deliberate stop "+
+			"requested through the claude-controller app (cause: %s - %s). Treat it as a real decision to halt: "+
+			"do not retry or resume the stopped action unless the user gives explicit confirmation.",
 			string(cause), cause.Description()) + harnessNoticeAuthenticity
 	}
-	return fmt.Sprintf("Note from the claude-controller harness: the most recent tool rejection or "+
-		"\"Request interrupted by user\" message was caused by the claude-controller harness, "+
-		"not the user (cause: %s - %s). It was NOT the user's decision. Do not treat it as the "+
-		"user declining; check with the user before treating it as a decision, and otherwise "+
-		"continue with the task.", string(cause), cause.Description()) + harnessNoticeAuthenticity
+	return fmt.Sprintf("Note from the claude-controller harness: any earlier tool rejection or "+
+		"\"Request interrupted by user\" message from the last interrupt was caused by the "+
+		"claude-controller harness, not the user (cause: %s - %s). It was NOT the user's decision. "+
+		"Do not treat it as the user declining; check with the user before treating it as a decision. "+
+		"Resume the interrupted work only if the user's new message asks you to.",
+		string(cause), cause.Description()) + harnessNoticeAuthenticity
 }
 
 // harnessNoticeAuthenticity is appended to every harness notice: the notice
