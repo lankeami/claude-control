@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  harnessCauseLabel,
+  harnessInterruptNoticeText,
+  harnessInterruptFromEvent,
+  harnessInterruptFromHistory,
+} from './harness-interrupt.js';
+
+const dir = dirname(fileURLToPath(import.meta.url));
+
+test('labels every known harness cause and falls back to the raw cause', () => {
+  assert.equal(harnessCauseLabel('turn_limit'), 'turn limit reached');
+  assert.equal(harnessCauseLabel('budget_cap'), 'budget cap reached');
+  assert.equal(harnessCauseLabel('stop_button'), 'stop button');
+  assert.equal(harnessCauseLabel('permission_timeout'), 'permission request timed out');
+  assert.equal(harnessCauseLabel('permission_relay_error'), 'permission relay failed');
+  assert.equal(harnessCauseLabel('question_delivery_failure'), 'question answer delivery failed');
+  assert.equal(harnessCauseLabel('session_reaped'), 'idle session reaped');
+  assert.equal(harnessCauseLabel('session_exit'), 'session shut down');
+  assert.equal(harnessCauseLabel('workflow_cancel'), 'workflow cancelled');
+  assert.equal(harnessCauseLabel('something_new'), 'something_new');
+  assert.equal(harnessCauseLabel(''), 'unknown cause');
+  assert.equal(harnessCauseLabel(undefined), 'unknown cause');
+});
+
+test('notice text names the controller and the cause', () => {
+  assert.equal(harnessInterruptNoticeText('turn_limit'), 'Interrupted by controller: turn limit reached');
+});
+
+test('builds a distinct harness_interrupt chat message from the SSE event', () => {
+  const msg = harnessInterruptFromEvent(
+    { type: 'harness_interrupt', cause: 'budget_cap', message: 'Interrupted by the claude-controller harness (budget_cap): x' },
+    '2026-12-29T00:00:00.000Z');
+  assert.deepEqual(msg, {
+    role: 'harness_interrupt',
+    cause: 'budget_cap',
+    content: 'Interrupted by controller: budget cap reached',
+    detail: 'Interrupted by the claude-controller harness (budget_cap): x',
+    msg_type: 'text',
+    timestamp: '2026-12-29T00:00:00.000Z',
+  });
+});
+
+test('non-harness events are ignored (user rejections stay user messages)', () => {
+  assert.equal(harnessInterruptFromEvent({ type: 'system', reaped: true }), null);
+  assert.equal(harnessInterruptFromEvent({ type: 'user', message: { content: 'The user does not want to proceed' } }), null);
+  assert.equal(harnessInterruptFromEvent(null), null);
+});
+
+test('rebuilds the notice from a persisted harness_interrupt row', () => {
+  const msg = harnessInterruptFromHistory({
+    role: 'harness_interrupt',
+    content: 'Interrupted by the claude-controller harness (permission_timeout): a relayed permission request timed out with no answer',
+    created_at: '2026-12-29T01:00:00Z',
+  });
+  assert.equal(msg.role, 'harness_interrupt');
+  assert.equal(msg.cause, 'permission_timeout');
+  assert.equal(msg.content, 'Interrupted by controller: permission request timed out');
+  assert.equal(msg.timestamp, '2026-12-29T01:00:00Z');
+  assert.equal(harnessInterruptFromHistory({ role: 'user', content: 'hi' }), null);
+  assert.equal(harnessInterruptFromHistory({ role: 'harness_interrupt', content: 'garbled' }).content,
+    'Interrupted by controller: unknown cause');
+});
+
+test('index.html loads the module and renders a distinct notice; app.js wires SSE and history', () => {
+  const html = readFileSync(join(dir, 'index.html'), 'utf8');
+  assert.match(html, /<script type="module" src="\/harness-interrupt\.js"><\/script>/);
+  assert.match(html, /x-if="msg\.role === 'harness_interrupt'"/);
+  assert.match(html, /harness-interrupt-msg/);
+  const app = readFileSync(join(dir, 'app.js'), 'utf8');
+  assert.match(app, /data\.type === 'harness_interrupt'/);
+  assert.match(app, /window\._ccHarnessInterruptFromEvent/);
+  assert.match(app, /window\._ccHarnessInterruptFromHistory/);
+  assert.match(app, /m\.role === 'harness_interrupt'/);
+  const css = readFileSync(join(dir, 'style.css'), 'utf8');
+  assert.match(css, /\.harness-interrupt-msg/);
+});
