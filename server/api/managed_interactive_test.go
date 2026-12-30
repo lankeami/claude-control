@@ -1691,11 +1691,18 @@ func TestHarnessInterruptCauseStaysPendingAcrossStop(t *testing.T) {
 			} else if err := mock.InterruptInteractiveWithCause(sess.ID, cause); err != nil {
 				t.Fatal(err)
 			}
+			b := mock.GetBroadcaster(sess.ID)
+			doneCh := b.Subscribe()
+			defer b.Unsubscribe(doneCh)
 			if out := postHookEventDecode(t, ts, sess.ID, `{"event":"stop"}`); out.HookSpecificOutput != nil {
 				t.Fatalf("stop injected context: %+v", *out.HookSpecificOutput)
 			}
+			// finishInteractiveTurn sets "waiting" and then sends "done" only
+			// after the turn loop has stopped for good; an auto-continue
+			// follow-up is typed inside that loop, before it gets there. So
+			// once "done" arrives no follow-up prompt can still be coming.
+			waitForDone(t, doneCh)
 			pollActivityState(t, store, sess.ID, "waiting", 2*time.Second)
-			time.Sleep(200 * time.Millisecond)
 			if p := mock.SentPromptsCopy(); len(p) != 1 {
 				t.Fatalf("prompts = %v, want no follow-up typed after the Stop", p)
 			}
@@ -1747,5 +1754,52 @@ func TestStopButtonWhileIdleRecordsNoCause(t *testing.T) {
 		if m.Role == "harness_interrupt" {
 			t.Fatalf("idle stop persisted a harness_interrupt row: %q", m.Content)
 		}
+	}
+}
+
+// waitForDone blocks until the session stream carries a {"type":"done"} event.
+func waitForDone(t *testing.T, ch <-chan string) {
+	t.Helper()
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case msg := <-ch:
+			if strings.Contains(msg, `"type":"done"`) {
+				return
+			}
+		case <-timeout:
+			t.Fatal("no done event: the turn loop never finished")
+		}
+	}
+}
+
+// TestSessionTurnActive covers every branch of the gate that decides whether
+// a controller ESC records a harness cause (#410 review round 4).
+func TestSessionTurnActive(t *testing.T) {
+	_, store, mock := setupInteractiveTestServer(t)
+	s := &Server{store: store, manager: mock, permissions: NewPermissionManager(), pendingQuestions: NewPendingQuestionManager()}
+	sess, err := store.CreateManagedSession("/tmp/turn-active", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		state string
+		want  bool
+	}{
+		{"working", true},
+		{"input_needed", true}, // no pending permission entry
+		{"waiting", false},
+		{"idle", false},
+	}
+	for _, tc := range cases {
+		if err := store.UpdateActivityState(sess.ID, tc.state); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.sessionTurnActive(sess.ID); got != tc.want {
+			t.Errorf("activity_state %q: sessionTurnActive = %v, want %v", tc.state, got, tc.want)
+		}
+	}
+	if s.sessionTurnActive("no-such-session") {
+		t.Error("unknown session id: sessionTurnActive = true, want false")
 	}
 }
