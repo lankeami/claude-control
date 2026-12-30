@@ -1645,3 +1645,81 @@ func TestSendMessageInteractiveMarksRequestBeforeStateWrites(t *testing.T) {
 		t.Fatal("handler never called MarkInteractiveRequest")
 	}
 }
+
+// TestHarnessFollowUpSentWhenTurnGoesIdle: when a relay-failure harness
+// interrupt ends a turn, the UserPromptSubmit hook would only fire on the
+// user's next prompt, so the controller sends a short labeled follow-up via
+// the normal send path once the session goes idle.
+func TestHarnessFollowUpSentWhenTurnGoesIdle(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-harness-fu", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := sendMessage(ts, sess.ID, "run the build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(mock.SentPromptsCopy()) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := mock.InterruptInteractiveWithCause(sess.ID, managed.CausePermissionTimeout); err != nil {
+		t.Fatal(err)
+	}
+	mock.SignalStop(sess.ID)
+
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && len(mock.SentPromptsCopy()) < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	prompts := mock.SentPromptsCopy()
+	if len(prompts) != 2 {
+		t.Fatalf("prompts = %v, want original + harness follow-up", prompts)
+	}
+	fu := strings.ToLower(prompts[1])
+	for _, w := range []string{"claude-controller", "harness", "not the user", "permission"} {
+		if !strings.Contains(fu, w) {
+			t.Errorf("follow-up missing %q: %s", w, prompts[1])
+		}
+	}
+	if _, ok := mock.ConsumeHarnessInterrupt(sess.ID); ok {
+		t.Error("follow-up must consume the pending cause so UserPromptSubmit does not label it twice")
+	}
+	mock.SignalStop(sess.ID)
+}
+
+// TestHarnessNoFollowUpForStopButton: a stop-button interrupt is the user
+// asking the agent to stop — no follow-up turn; the cause waits for the next
+// UserPromptSubmit hook instead.
+func TestHarnessNoFollowUpForStopButton(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-harness-stop", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := sendMessage(ts, sess.ID, "run the build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(mock.SentPromptsCopy()) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := mock.InterruptInteractiveWithCause(sess.ID, managed.CauseStopButton); err != nil {
+		t.Fatal(err)
+	}
+	mock.SignalStop(sess.ID)
+	pollActivityState(t, store, sess.ID, "waiting", 2*time.Second)
+	time.Sleep(200 * time.Millisecond)
+	if p := mock.SentPromptsCopy(); len(p) != 1 {
+		t.Fatalf("prompts = %v, want no follow-up for stop button", p)
+	}
+	if c, ok := mock.ConsumeHarnessInterrupt(sess.ID); !ok || c != managed.CauseStopButton {
+		t.Errorf("stop_button cause must stay pending, got %q %v", c, ok)
+	}
+}

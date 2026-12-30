@@ -386,3 +386,36 @@ func TestRunQuestionForwardsToolInput(t *testing.T) {
 		t.Errorf("tool_input.questions missing: %v", ti)
 	}
 }
+
+// TestRunWithOutputForwardsHookSpecificOutput: the server's hook-event
+// response (e.g. UserPromptSubmit additionalContext labeling a harness
+// interrupt) must reach Claude Code on stdout; a bare {} writes nothing.
+func TestRunWithOutputForwardsHookSpecificOutput(t *testing.T) {
+	resp := `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"harness note"}}`
+	body := resp
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	keyFile := filepath.Join(t.TempDir(), "api.key")
+	os.WriteFile(keyFile, []byte("k"), 0600)
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	var out strings.Builder
+	if err := RunWithOutput("user_prompt_submit", "m1", port, keyFile, strings.NewReader("{}"), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != resp {
+		t.Errorf("stdout = %q, want %q", out.String(), resp)
+	}
+
+	body = "{}"
+	out.Reset()
+	if err := RunWithOutput("user_prompt_submit", "m1", port, keyFile, strings.NewReader("{}"), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("bare {} response wrote %q to stdout", out.String())
+	}
+}

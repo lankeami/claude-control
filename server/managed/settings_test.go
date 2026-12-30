@@ -239,3 +239,36 @@ func TestWriteSessionSettingsQuestionHook(t *testing.T) {
 		t.Errorf("Stop hook unexpectedly has matcher %q", m[0].Matcher)
 	}
 }
+
+// TestWriteSessionSettingsUserPromptSubmitHook: the UserPromptSubmit hook is
+// the delivery channel for harness-interrupt additionalContext, so it must be
+// wired to hook-signal --event user_prompt_submit.
+func TestWriteSessionSettingsUserPromptSubmitHook(t *testing.T) {
+	dir := t.TempDir()
+	path, err := WriteSessionSettings(dir, "/usr/local/bin/claude-controller", "sess-ups", 9999, "", "/k/api.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	var sf struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &sf); err != nil {
+		t.Fatal(err)
+	}
+	m := sf.Hooks["UserPromptSubmit"]
+	if len(m) != 1 || len(m[0].Hooks) != 1 {
+		t.Fatalf("UserPromptSubmit hook missing: %s", data)
+	}
+	cmd := m[0].Hooks[0].Command
+	for _, want := range []string{"hook-signal", "--event user_prompt_submit", "--session-id sess-ups", "--key-file"} {
+		if !strings.Contains(cmd, want) {
+			t.Errorf("UserPromptSubmit command %q missing %q", cmd, want)
+		}
+	}
+}
