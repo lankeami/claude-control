@@ -884,7 +884,10 @@ func (m *Manager) SendPrompt(sessionID, text string) error {
 		time.Sleep(30 * time.Millisecond)
 	}
 
-	// ESC: closes any leftover TUI overlay.
+	// ESC: closes any leftover TUI overlay. Not a harness interrupt: the
+	// prompt is only sent after waitReady/awaitDialogsCleared, when no turn
+	// (and so no tool call) is in flight. The same holds for the stale-input
+	// clear above and the startup welcome-splash dismissals.
 	if _, err := proc.PTY.Write([]byte("\x1b")); err != nil {
 		return err
 	}
@@ -943,8 +946,40 @@ func (m *Manager) SendKeys(sessionID, seq string) error {
 	return err
 }
 
+// HarnessCause names why the claude-controller harness (rather than the user)
+// interrupted a managed interactive session. An ESC delivered while a tool
+// call is pending makes the CLI report the standard "the user does not want
+// to proceed" rejection, so every controller-originated ESC carries one of
+// these causes and is later relabeled for the model and the web UI.
+type HarnessCause string
+
+const (
+	CauseTurnLimit               HarnessCause = "turn_limit"
+	CauseBudgetCap               HarnessCause = "budget_cap"
+	CauseStopButton              HarnessCause = "stop_button"
+	CausePermissionTimeout       HarnessCause = "permission_timeout"
+	CausePermissionRelayError    HarnessCause = "permission_relay_error"
+	CauseQuestionDeliveryFailure HarnessCause = "question_delivery_failure"
+	CauseSessionReaped           HarnessCause = "session_reaped"
+	CauseSessionExit             HarnessCause = "session_exit"
+	CauseWorkflowCancel          HarnessCause = "workflow_cancel"
+)
+
+// Valid reports whether c is one of the known harness causes.
+func (c HarnessCause) Valid() bool {
+	switch c {
+	case CauseTurnLimit, CauseBudgetCap, CauseStopButton, CausePermissionTimeout,
+		CausePermissionRelayError, CauseQuestionDeliveryFailure, CauseSessionReaped,
+		CauseSessionExit, CauseWorkflowCancel:
+		return true
+	}
+	return false
+}
+
 // InterruptInteractive sends ESC, which gracefully interrupts the current
-// turn in interactive Claude Code without killing the process.
+// turn in interactive Claude Code without killing the process. It records no
+// harness cause; server-originated interrupts must use
+// InterruptInteractiveWithCause instead.
 func (m *Manager) InterruptInteractive(sessionID string) error {
 	return m.SendKeys(sessionID, "\x1b")
 }
@@ -955,19 +990,23 @@ func (m *Manager) InterruptInteractive(sessionID string) error {
 // is recorded as the session's pending harness interrupt so it can later be
 // surfaced to the model and the web UI. Nothing is recorded if the ESC could
 // not be delivered.
-func (m *Manager) InterruptInteractiveWithCause(sessionID, cause string) error {
+func (m *Manager) InterruptInteractiveWithCause(sessionID string, cause HarnessCause) error {
 	if err := m.InterruptInteractive(sessionID); err != nil {
 		return err
 	}
+	m.recordHarnessInterrupt(sessionID, cause)
+	return nil
+}
+
+func (m *Manager) recordHarnessInterrupt(sessionID string, cause HarnessCause) {
 	m.mu.Lock()
 	m.harnessInterrupts[sessionID] = cause
 	m.mu.Unlock()
-	return nil
 }
 
 // PendingHarnessInterrupt reports the cause of the session's pending harness
 // interrupt without clearing it.
-func (m *Manager) PendingHarnessInterrupt(sessionID string) (string, bool) {
+func (m *Manager) PendingHarnessInterrupt(sessionID string) (HarnessCause, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cause, ok := m.harnessInterrupts[sessionID]
@@ -976,7 +1015,7 @@ func (m *Manager) PendingHarnessInterrupt(sessionID string) (string, bool) {
 
 // ConsumeHarnessInterrupt returns and clears the session's pending harness
 // interrupt cause.
-func (m *Manager) ConsumeHarnessInterrupt(sessionID string) (string, bool) {
+func (m *Manager) ConsumeHarnessInterrupt(sessionID string) (HarnessCause, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cause, ok := m.harnessInterrupts[sessionID]
@@ -1077,7 +1116,7 @@ func (m *Manager) ShutdownInteractive(sessionID string, timeout time.Duration) e
 	mu := m.sessionMutex(sessionID)
 	mu.Lock()
 	defer mu.Unlock()
-	return m.shutdownInteractiveLocked(m.getInteractive(sessionID), timeout)
+	return m.shutdownInteractiveLocked(sessionID, m.getInteractive(sessionID), timeout, CauseSessionExit)
 }
 
 // reapInteractiveIfIdle shuts the session's interactive process down only if
@@ -1098,7 +1137,7 @@ func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration,
 	if !stillIdle {
 		return false
 	}
-	_ = m.shutdownInteractiveLocked(proc, 10*time.Second)
+	_ = m.shutdownInteractiveLocked(sessionID, proc, 10*time.Second, CauseSessionReaped)
 	if onReap != nil {
 		onReap()
 	}
@@ -1108,12 +1147,15 @@ func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration,
 // shutdownInteractiveLocked types /exit and waits for proc to exit, killing
 // it after timeout. The caller holds the per-session lock. On return the
 // process has exited and its iprocs entry has been removed (the Wait
-// goroutine deletes it before closing Done).
-func (m *Manager) shutdownInteractiveLocked(proc *InteractiveProc, timeout time.Duration) error {
+// goroutine deletes it before closing Done). The clearing ESC can hit an
+// in-flight tool call, so it is recorded as a harness interrupt with cause.
+func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveProc, timeout time.Duration, cause HarnessCause) error {
 	if proc == nil {
 		return nil
 	}
-	proc.PTY.Write([]byte("\x1b")) // clear any in-progress turn or input
+	if _, err := proc.PTY.Write([]byte("\x1b")); err == nil { // clear any in-progress turn or input
+		m.recordHarnessInterrupt(sessionID, cause)
+	}
 	time.Sleep(50 * time.Millisecond)
 	proc.PTY.Write([]byte("/exit\r"))
 

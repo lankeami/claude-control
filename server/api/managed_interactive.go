@@ -552,7 +552,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 
 			if shouldInterrupt {
 				log.Printf("session %s: hit max turns (%d), interrupting", sessionID, maxTurns)
-				_ = s.manager.InterruptInteractive(sessionID)
+				_ = s.manager.InterruptInteractiveWithCause(sessionID, managed.CauseTurnLimit)
 			}
 		case "user":
 			if !hasOnlyTextContent(entry.Message.Content) {

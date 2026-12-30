@@ -319,7 +319,7 @@ func (s *Server) interruptManagedSession(sessionID string) error {
 		return nil
 	}
 	if s.manager.IsInteractiveRunning(sessionID) {
-		return s.manager.InterruptInteractive(sessionID)
+		return s.manager.InterruptInteractiveWithCause(sessionID, managed.CauseWorkflowCancel)
 	}
 	return s.manager.Interrupt(sessionID)
 }

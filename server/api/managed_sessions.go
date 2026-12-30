@@ -663,7 +663,7 @@ func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if s.manager.IsInteractiveRunning(sessionID) {
-		if err := s.manager.InterruptInteractive(sessionID); err != nil {
+		if err := s.manager.InterruptInteractiveWithCause(sessionID, managed.CauseStopButton); err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}

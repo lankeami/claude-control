@@ -85,7 +85,7 @@ type Manager struct {
 	// controller-originated (harness) interrupt that has not yet been
 	// surfaced to the model. Guarded by mu. Kept on the Manager rather than
 	// the InteractiveProc so the cause survives the process exiting.
-	harnessInterrupts map[string]string
+	harnessInterrupts map[string]HarnessCause
 }
 
 func NewManager(cfg Config) *Manager {
@@ -93,7 +93,7 @@ func NewManager(cfg Config) *Manager {
 		cfg:               cfg,
 		procs:             make(map[string]*Process),
 		iprocs:            make(map[string]*InteractiveProc),
-		harnessInterrupts: make(map[string]string),
+		harnessInterrupts: make(map[string]HarnessCause),
 		cprocs:            make(map[string]*CodexProc),
 		broadcasters:      make(map[string]*Broadcaster),
 		mutexes:           make(map[string]*sync.Mutex),
