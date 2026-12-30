@@ -182,6 +182,9 @@ func TestInteractiveMaxTurnsInterruptsAndAutoContinues(t *testing.T) {
 	if mock.InterruptInteractiveCount() != 1 {
 		t.Fatalf("InterruptInteractive calls = %d, want 1", mock.InterruptInteractiveCount())
 	}
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+		t.Fatalf("harness interrupt causes = %v, want [%s]", c, managed.CauseTurnLimit)
+	}
 
 	// No Stop hook arrives (interrupt) — the ESC fallback timer should end
 	// the turn, then auto-continue should type the continuation prompt.
@@ -489,6 +492,9 @@ func TestInterruptRoutesToInteractive(t *testing.T) {
 	}
 	if mock.InterruptInteractiveCount() != 1 {
 		t.Fatalf("InterruptInteractive calls = %d", mock.InterruptInteractiveCount())
+	}
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseStopButton {
+		t.Fatalf("harness interrupt causes = %v, want [%s]", c, managed.CauseStopButton)
 	}
 }
 

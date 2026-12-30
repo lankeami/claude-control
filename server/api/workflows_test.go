@@ -245,6 +245,9 @@ func TestInterruptEndpoint(t *testing.T) {
 		if mock.InterruptInteractiveCount() != 1 {
 			t.Errorf("expected 1 ESC, got %d", mock.InterruptInteractiveCount())
 		}
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseWorkflowCancel {
+			t.Errorf("harness interrupt causes = %v, want [%s]", c, managed.CauseWorkflowCancel)
+		}
 	})
 
 	t.Run("200 with empty body defaults reason", func(t *testing.T) {
@@ -420,5 +423,18 @@ func TestGetWorkflowTranscriptParseErrors(t *testing.T) {
 	}
 	if len(res.ToolCalls) != 1 {
 		t.Errorf("valid lines should still parse, tool calls = %d", len(res.ToolCalls))
+	}
+}
+
+// The workflow engine's cancel path interrupts the session through
+// interruptManagedSession; the ESC must be labeled as a harness interrupt.
+func TestInterruptManagedSessionLabelsWorkflowCancel(t *testing.T) {
+	_, s, mock, sid := setupInterruptTest(t)
+	mock.SetInteractiveRunning(sid, true)
+	if err := s.interruptManagedSession(sid); err != nil {
+		t.Fatal(err)
+	}
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseWorkflowCancel {
+		t.Fatalf("harness interrupt causes = %v, want [%s]", c, managed.CauseWorkflowCancel)
 	}
 }

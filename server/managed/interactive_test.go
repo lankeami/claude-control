@@ -1377,3 +1377,66 @@ func TestReapIdleSkipsInteractiveTouchedAfterSelection(t *testing.T) {
 		t.Fatal("session touched after selection was reaped")
 	}
 }
+
+func TestHarnessCauseValues(t *testing.T) {
+	want := map[HarnessCause]string{
+		CauseTurnLimit:               "turn_limit",
+		CauseBudgetCap:               "budget_cap",
+		CauseStopButton:              "stop_button",
+		CausePermissionTimeout:       "permission_timeout",
+		CausePermissionRelayError:    "permission_relay_error",
+		CauseQuestionDeliveryFailure: "question_delivery_failure",
+		CauseSessionReaped:           "session_reaped",
+		CauseSessionExit:             "session_exit",
+		CauseWorkflowCancel:          "workflow_cancel",
+	}
+	for c, s := range want {
+		if string(c) != s {
+			t.Errorf("cause %q, want %q", c, s)
+		}
+		if !c.Valid() {
+			t.Errorf("cause %q not Valid", c)
+		}
+	}
+	if HarnessCause("bogus").Valid() || HarnessCause("").Valid() {
+		t.Error("unknown cause reported Valid")
+	}
+}
+
+// Shutting down a live interactive session sends an ESC that can hit an
+// in-flight tool call, so it must be recorded as a harness interrupt.
+func TestShutdownInteractiveRecordsSessionExitCause(t *testing.T) {
+	m := newTestManager("cat")
+	if _, err := m.EnsureInteractive("s-exit", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ShutdownInteractive("s-exit", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if cause, ok := m.PendingHarnessInterrupt("s-exit"); !ok || cause != CauseSessionExit {
+		t.Fatalf("PendingHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, CauseSessionExit)
+	}
+	// Shutting down a session with no process records nothing.
+	if err := m.ShutdownInteractive("s-none", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if cause, ok := m.PendingHarnessInterrupt("s-none"); ok {
+		t.Fatalf("no-process shutdown recorded cause %q", cause)
+	}
+}
+
+func TestReapIdleInteractiveRecordsSessionReapedCause(t *testing.T) {
+	m := newTestManager(writeScript(t, slowExitScript(filepath.Join(t.TempDir(), "exit-seen"))))
+	if _, err := m.EnsureInteractive("s-reap", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive("s-reap", time.Second) })
+	time.Sleep(20 * time.Millisecond)
+	m.ReapIdle(10 * time.Millisecond)
+	if m.IsInteractiveRunning("s-reap") {
+		t.Fatal("idle session was not reaped")
+	}
+	if cause, ok := m.PendingHarnessInterrupt("s-reap"); !ok || cause != CauseSessionReaped {
+		t.Fatalf("PendingHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, CauseSessionReaped)
+	}
+}
