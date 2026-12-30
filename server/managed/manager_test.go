@@ -572,3 +572,57 @@ func TestLatestBackgroundActivityCountsMainTranscript(t *testing.T) {
 		t.Errorf("got %v, want ~%v", got, recent)
 	}
 }
+
+// Review round 2 (#421): when the session directory holds older subagent and
+// task files, a newer main transcript wins.
+func TestLatestBackgroundActivityNewestTranscriptWins(t *testing.T) {
+	proj := t.TempDir()
+	sessionDir := filepath.Join(proj, "abc-uuid")
+	sub := filepath.Join(sessionDir, "subagents", "agent-1.jsonl")
+	task := filepath.Join(sessionDir, "tasks", "t1.output")
+	transcript := sessionDir + ".jsonl"
+	old := time.Now().Add(-10 * time.Minute)
+	recent := time.Now().Add(-30 * time.Second)
+	for _, f := range []struct {
+		path string
+		mt   time.Time
+	}{{sub, old}, {task, old}, {transcript, recent}} {
+		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f.path, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f.path, f.mt, f.mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := LatestBackgroundActivity(sessionDir)
+	if diff := got.Sub(recent); diff < -2*time.Second || diff > 2*time.Second {
+		t.Errorf("got %v, want the transcript mtime ~%v", got, recent)
+	}
+}
+
+// Review round 2 (#421): end to end, ReapIdle must skip a turn-idle session
+// whose main transcript is still growing (the #416 bug).
+func TestReapIdleSkipsSessionWithGrowingTranscript(t *testing.T) {
+	m := newTestManager("cat")
+	if _, err := m.EnsureInteractive("s-growing", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive("s-growing", time.Second) })
+	sessionDir := filepath.Join(t.TempDir(), "uuid")
+	m.SetBackgroundActivityFn(func(string) time.Time { return LatestBackgroundActivity(sessionDir) })
+	var reaps int
+	m.SetReapCallback(func(string, time.Duration) { reaps++ })
+
+	time.Sleep(30 * time.Millisecond)
+	// The transcript grows after the last controller-visible turn.
+	if err := os.WriteFile(sessionDir+".jsonl", []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.ReapIdle(20 * time.Millisecond)
+	if reaps != 0 || !m.IsInteractiveRunning("s-growing") {
+		t.Fatalf("reaped a session whose transcript is still growing (reaps=%d)", reaps)
+	}
+}
