@@ -1139,11 +1139,25 @@ func (m *Manager) ConsumeHarnessShutdown(sessionID string) (string, bool) {
 // HarnessShutdownContext is the text injected into the model's context on
 // the first prompt after the controller ended the previous CLI process by
 // typing /exit, which the CLI records as a command the user ran (issue #413).
+// The text comes from a fixed per-reason switch; the reason itself is never
+// interpolated, and unknown reasons get a constant fallback.
 func HarnessShutdownContext(reason string) string {
-	return fmt.Sprintf("Note from the claude-controller harness: the most recent /exit command in this "+
-		"conversation (and its goodbye reply) was typed by the claude-controller harness to end the previous "+
-		"Claude Code process (reason: %s). It came from the harness, not the user: the user did not exit or end the conversation; "+
-		"continue normally.", reason) + harnessNoticeAuthenticity
+	const prefix = "Note from the claude-controller harness: the most recent /exit command in this " +
+		"conversation (and its goodbye reply) was typed by the claude-controller harness, not the user, " +
+		"to end the previous Claude Code process"
+	var body string
+	switch reason {
+	case ShutdownReasonKill:
+		// Force Kill is the user's own action from the web UI: the /exit is
+		// the harness's, but the decision to stop is the user's.
+		body = " because the user force-killed the session from the claude-controller UI. " +
+			"The user deliberately stopped the work that was in progress: do not resume it unless the user asks you to."
+	case ShutdownReasonIdleReap:
+		body = " because the session was idle. The user did not exit or end the conversation; continue normally."
+	default:
+		body = " during a controller shutdown. The user did not exit or end the conversation; continue normally."
+	}
+	return prefix + body + harnessNoticeAuthenticity
 }
 
 // SignalStop records a Stop-hook event for the session (non-blocking).
