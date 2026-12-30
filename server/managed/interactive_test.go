@@ -1179,18 +1179,30 @@ func TestPreTrustDirectoryUsesClaudeEnvConfigDir(t *testing.T) {
 	}
 }
 
-// slowExitScript is a fake interactive CLI that lingers briefly after /exit,
-// modelling the real CLI's shutdown window.
-const slowExitScript = `while IFS= read -r line; do
-  case "$line" in *"/exit"*) sleep 0.4; exit 0;; esac
+// slowExitScript returns a fake interactive CLI that touches marker when it
+// reads /exit, then lingers briefly before exiting, modelling the real CLI's
+// shutdown window. Tests poll for marker instead of sleeping a fixed time.
+func slowExitScript(marker string) string {
+	return fmt.Sprintf(`while IFS= read -r line; do
+  case "$line" in *"/exit"*) : > %q; sleep 0.4; exit 0;; esac
 done
-`
+`, marker)
+}
+
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	waitFor(t, 5*time.Second, func() bool {
+		_, err := os.Stat(path)
+		return err == nil
+	})
+}
 
 // Issue #390: a message that arrives while the reaper is shutting a session
 // down must not be handed the dying process — EnsureInteractive has to wait
 // for the shutdown to finish and spawn a fresh one.
 func TestEnsureInteractiveDuringShutdownSpawnsFreshProcess(t *testing.T) {
-	m := newTestManager(writeScript(t, slowExitScript))
+	marker := filepath.Join(t.TempDir(), "exit-seen")
+	m := newTestManager(writeScript(t, slowExitScript(marker)))
 	old, err := m.EnsureInteractive("s390a", InteractiveOpts{CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -1202,11 +1214,16 @@ func TestEnsureInteractiveDuringShutdownSpawnsFreshProcess(t *testing.T) {
 		_ = m.ShutdownInteractive("s390a", 5*time.Second)
 		close(shutdownDone)
 	}()
-	time.Sleep(150 * time.Millisecond) // /exit typed, process still exiting
+	waitForFile(t, marker) // /exit typed and read, process still exiting
 
 	proc, err := m.EnsureInteractive("s390a", InteractiveOpts{CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-old.Done:
+	default:
+		t.Fatal("EnsureInteractive returned before the old process finished exiting")
 	}
 	if proc == old {
 		t.Fatal("EnsureInteractive returned the process being shut down")
@@ -1222,11 +1239,76 @@ func TestEnsureInteractiveDuringShutdownSpawnsFreshProcess(t *testing.T) {
 	}
 }
 
+// Issue #390 (review round 1): a message that arrives while the reaper is
+// shutting an interactive session down must observe the reap callback's side
+// effects (idle reset, reap notice) BEFORE it proceeds, never after.
+// MarkInteractiveRequest blocks until the reap, including its callback, has
+// finished.
+func TestMarkInteractiveRequestWaitsForReapCallback(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "exit-seen")
+	m := newTestManager(writeScript(t, slowExitScript(marker)))
+	if _, err := m.EnsureInteractive("s390c", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive("s390c", time.Second) })
+
+	var mu sync.Mutex
+	var order []string
+	record := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
+	m.SetReapCallback(func(string, time.Duration) {
+		time.Sleep(100 * time.Millisecond) // slow DB write + broadcast
+		record("reap-callback")
+	})
+
+	time.Sleep(20 * time.Millisecond)
+	reapDone := make(chan struct{})
+	go func() { m.ReapIdle(10 * time.Millisecond); close(reapDone) }()
+	waitForFile(t, marker)
+
+	m.MarkInteractiveRequest("s390c")
+	record("request")
+	<-reapDone
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(order) != 2 || order[0] != "reap-callback" || order[1] != "request" {
+		t.Fatalf("order = %v, want [reap-callback request]", order)
+	}
+}
+
+// Issue #390 (review round 1): a request marked before the reaper takes the
+// session lock keeps the process alive and fires no reap callback.
+func TestMarkInteractiveRequestBeforeReapPreventsReap(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "exit-seen")
+	m := newTestManager(writeScript(t, slowExitScript(marker)))
+	if _, err := m.EnsureInteractive("s390d", InteractiveOpts{CWD: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.ShutdownInteractive("s390d", time.Second) })
+
+	m.SetBackgroundActivityFn(func(id string) time.Time {
+		m.MarkInteractiveRequest(id) // message lands after candidate selection
+		return time.Time{}
+	})
+	reaped := false
+	m.SetReapCallback(func(string, time.Duration) { reaped = true })
+
+	time.Sleep(20 * time.Millisecond)
+	m.ReapIdle(10 * time.Millisecond)
+
+	if reaped {
+		t.Fatal("reap callback fired for a session with a pending request")
+	}
+	if !m.IsInteractiveRunning("s390d") {
+		t.Fatal("session with a pending request was reaped")
+	}
+}
+
 // Issue #390: ReapIdle must re-check idleness under the session lock so a
 // message that touches the session after candidate selection is not lost to
 // a stale reap.
 func TestReapIdleSkipsInteractiveTouchedAfterSelection(t *testing.T) {
-	m := newTestManager(writeScript(t, slowExitScript))
+	m := newTestManager(writeScript(t, slowExitScript(filepath.Join(t.TempDir(), "exit-seen"))))
 	if _, err := m.EnsureInteractive("s390b", InteractiveOpts{CWD: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}

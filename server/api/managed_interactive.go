@@ -332,6 +332,9 @@ func (s *Server) handleSendMessageInteractive(w http.ResponseWriter, sess *db.Se
 		}
 		displayMsg = formatImageUploadMessage(message, label)
 	}
+	// Waits out an in-progress idle reap (issue #390) so its idle reset and
+	// "session closed" notice land before this message, never after it.
+	s.manager.MarkInteractiveRequest(sessionID)
 	_, _ = s.store.CreateMessage(sessionID, "user", displayMsg, 0)
 	_ = s.store.Heartbeat(sessionID)
 	_ = s.store.UpdateActivityState(sessionID, "working")

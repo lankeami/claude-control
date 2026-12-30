@@ -47,6 +47,7 @@ type MockManager struct {
 	OnSendPrompt              func(sessionID, text string) error
 	OnSendKeys                func(sessionID, seq string) error
 	OnShutdownInteractive     func(sessionID string, timeout time.Duration) error
+	OnMarkInteractiveRequest  func(sessionID string)
 }
 
 func NewMockManager() *MockManager {
@@ -230,6 +231,15 @@ func (m *MockManager) TouchInteractive(sessionID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.TouchInteractiveCalls++
+}
+
+func (m *MockManager) MarkInteractiveRequest(sessionID string) {
+	m.mu.Lock()
+	fn := m.OnMarkInteractiveRequest
+	m.mu.Unlock()
+	if fn != nil {
+		fn(sessionID)
+	}
 }
 
 func (m *MockManager) TouchInteractiveCount() int {

@@ -1570,3 +1570,51 @@ func TestReapedSessionResumesOnNextMessage(t *testing.T) {
 		t.Errorf("respawn after reap args = %q, want --resume %s", spawns[1], claudeID)
 	}
 }
+
+// Issue #390 (review round 1): the send handler must mark the request with the
+// manager (which waits out an in-progress reap) BEFORE it records the user
+// message or flips activity_state to "working", so a reap's idle reset and
+// notice can never land after the user's message.
+func TestSendMessageInteractiveMarksRequestBeforeStateWrites(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-mark", "", 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type snapshot struct {
+		state string
+		msgs  int
+	}
+	seen := make(chan snapshot, 1)
+	mock.OnMarkInteractiveRequest = func(id string) {
+		got, _ := store.GetSession(id)
+		msgs, _ := store.ListMessages(id)
+		state := ""
+		if got != nil {
+			state = got.ActivityState
+		}
+		select {
+		case seen <- snapshot{state, len(msgs)}:
+		default:
+		}
+	}
+
+	resp, err := sendMessage(ts, sess.ID, "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	select {
+	case snap := <-seen:
+		if snap.state == "working" {
+			t.Errorf("activity_state was already %q when the request was marked", snap.state)
+		}
+		if snap.msgs != 0 {
+			t.Errorf("%d message rows existed when the request was marked, want 0", snap.msgs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler never called MarkInteractiveRequest")
+	}
+}
