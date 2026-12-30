@@ -9,11 +9,8 @@
  */
 const CAUSE_LABELS = {
   turn_limit: 'turn limit reached',
-  budget_cap: 'budget cap reached',
   stop_button: 'stop button',
   permission_timeout: 'permission request timed out',
-  permission_relay_error: 'permission relay failed',
-  question_delivery_failure: 'question answer delivery failed',
   session_reaped: 'idle session reaped',
   session_exit: 'session shut down',
   workflow_cancel: 'workflow cancelled',

@@ -14,11 +14,8 @@ const dir = dirname(fileURLToPath(import.meta.url));
 
 test('labels every known harness cause and falls back to the raw cause', () => {
   assert.equal(harnessCauseLabel('turn_limit'), 'turn limit reached');
-  assert.equal(harnessCauseLabel('budget_cap'), 'budget cap reached');
   assert.equal(harnessCauseLabel('stop_button'), 'stop button');
   assert.equal(harnessCauseLabel('permission_timeout'), 'permission request timed out');
-  assert.equal(harnessCauseLabel('permission_relay_error'), 'permission relay failed');
-  assert.equal(harnessCauseLabel('question_delivery_failure'), 'question answer delivery failed');
   assert.equal(harnessCauseLabel('session_reaped'), 'idle session reaped');
   assert.equal(harnessCauseLabel('session_exit'), 'session shut down');
   assert.equal(harnessCauseLabel('workflow_cancel'), 'workflow cancelled');
@@ -33,13 +30,13 @@ test('notice text names the controller and the cause', () => {
 
 test('builds a distinct harness_interrupt chat message from the SSE event', () => {
   const msg = harnessInterruptFromEvent(
-    { type: 'harness_interrupt', cause: 'budget_cap', message: 'Interrupted by the claude-controller harness (budget_cap): x' },
+    { type: 'harness_interrupt', cause: 'turn_limit', message: 'Interrupted by the claude-controller harness (turn_limit): x' },
     '2026-12-29T00:00:00.000Z');
   assert.deepEqual(msg, {
     role: 'harness_interrupt',
-    cause: 'budget_cap',
-    content: 'Interrupted by controller: budget cap reached',
-    detail: 'Interrupted by the claude-controller harness (budget_cap): x',
+    cause: 'turn_limit',
+    content: 'Interrupted by controller: turn limit reached',
+    detail: 'Interrupted by the claude-controller harness (turn_limit): x',
     msg_type: 'text',
     timestamp: '2026-12-29T00:00:00.000Z',
   });

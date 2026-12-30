@@ -1380,15 +1380,12 @@ func TestReapIdleSkipsInteractiveTouchedAfterSelection(t *testing.T) {
 
 func TestHarnessCauseValues(t *testing.T) {
 	want := map[HarnessCause]string{
-		CauseTurnLimit:               "turn_limit",
-		CauseBudgetCap:               "budget_cap",
-		CauseStopButton:              "stop_button",
-		CausePermissionTimeout:       "permission_timeout",
-		CausePermissionRelayError:    "permission_relay_error",
-		CauseQuestionDeliveryFailure: "question_delivery_failure",
-		CauseSessionReaped:           "session_reaped",
-		CauseSessionExit:             "session_exit",
-		CauseWorkflowCancel:          "workflow_cancel",
+		CauseTurnLimit:         "turn_limit",
+		CauseStopButton:        "stop_button",
+		CausePermissionTimeout: "permission_timeout",
+		CauseSessionReaped:     "session_reaped",
+		CauseSessionExit:       "session_exit",
+		CauseWorkflowCancel:    "workflow_cancel",
 	}
 	for c, s := range want {
 		if string(c) != s {
@@ -1438,52 +1435,5 @@ func TestReapIdleInteractiveRecordsSessionReapedCause(t *testing.T) {
 	}
 	if cause, ok := m.PendingHarnessInterrupt("s-reap"); !ok || cause != CauseSessionReaped {
 		t.Fatalf("PendingHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, CauseSessionReaped)
-	}
-}
-
-// TestHarnessCauseNeedsFollowUp: only causes where the user did not ask the
-// agent to stop (relay failures) need a proactive follow-up message; the
-// rest wait for the next UserPromptSubmit hook.
-func TestHarnessCauseNeedsFollowUp(t *testing.T) {
-	want := map[HarnessCause]bool{
-		CausePermissionTimeout:       true,
-		CausePermissionRelayError:    true,
-		CauseQuestionDeliveryFailure: true,
-		CauseTurnLimit:               false,
-		CauseBudgetCap:               false,
-		CauseStopButton:              false,
-		CauseSessionReaped:           false,
-		CauseSessionExit:             false,
-		CauseWorkflowCancel:          false,
-	}
-	for c, w := range want {
-		if got := c.NeedsFollowUp(); got != w {
-			t.Errorf("%s.NeedsFollowUp() = %v, want %v", c, got, w)
-		}
-	}
-}
-
-func TestConsumeHarnessFollowUp(t *testing.T) {
-	m := NewManager(Config{})
-	m.recordHarnessInterrupt("s1", CauseStopButton)
-	if _, ok := m.ConsumeHarnessFollowUp("s1"); ok {
-		t.Fatal("stop_button must not be consumed as a follow-up")
-	}
-	if c, ok := m.PendingHarnessInterrupt("s1"); !ok || c != CauseStopButton {
-		t.Fatalf("non-follow-up cause must stay pending for UserPromptSubmit, got %q %v", c, ok)
-	}
-	m.recordHarnessInterrupt("s1", CausePermissionTimeout)
-	c, ok := m.ConsumeHarnessFollowUp("s1")
-	if !ok || c != CausePermissionTimeout {
-		t.Fatalf("ConsumeHarnessFollowUp = %q %v", c, ok)
-	}
-	if _, ok := m.PendingHarnessInterrupt("s1"); ok {
-		t.Fatal("follow-up cause must be cleared once consumed")
-	}
-	msg := strings.ToLower(HarnessInterruptFollowUp(CausePermissionTimeout))
-	for _, w := range []string{"claude-controller", "harness", "not the user", "check with the user", "permission"} {
-		if !strings.Contains(msg, w) {
-			t.Errorf("follow-up message missing %q: %s", w, msg)
-		}
 	}
 }

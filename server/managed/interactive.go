@@ -954,23 +954,19 @@ func (m *Manager) SendKeys(sessionID, seq string) error {
 type HarnessCause string
 
 const (
-	CauseTurnLimit               HarnessCause = "turn_limit"
-	CauseBudgetCap               HarnessCause = "budget_cap"
-	CauseStopButton              HarnessCause = "stop_button"
-	CausePermissionTimeout       HarnessCause = "permission_timeout"
-	CausePermissionRelayError    HarnessCause = "permission_relay_error"
-	CauseQuestionDeliveryFailure HarnessCause = "question_delivery_failure"
-	CauseSessionReaped           HarnessCause = "session_reaped"
-	CauseSessionExit             HarnessCause = "session_exit"
-	CauseWorkflowCancel          HarnessCause = "workflow_cancel"
+	CauseTurnLimit         HarnessCause = "turn_limit"
+	CauseStopButton        HarnessCause = "stop_button"
+	CausePermissionTimeout HarnessCause = "permission_timeout"
+	CauseSessionReaped     HarnessCause = "session_reaped"
+	CauseSessionExit       HarnessCause = "session_exit"
+	CauseWorkflowCancel    HarnessCause = "workflow_cancel"
 )
 
 // Valid reports whether c is one of the known harness causes.
 func (c HarnessCause) Valid() bool {
 	switch c {
-	case CauseTurnLimit, CauseBudgetCap, CauseStopButton, CausePermissionTimeout,
-		CausePermissionRelayError, CauseQuestionDeliveryFailure, CauseSessionReaped,
-		CauseSessionExit, CauseWorkflowCancel:
+	case CauseTurnLimit, CauseStopButton, CausePermissionTimeout,
+		CauseSessionReaped, CauseSessionExit, CauseWorkflowCancel:
 		return true
 	}
 	return false
@@ -981,16 +977,10 @@ func (c HarnessCause) Description() string {
 	switch c {
 	case CauseTurnLimit:
 		return "the session hit its configured turn limit"
-	case CauseBudgetCap:
-		return "the session hit its configured budget cap"
 	case CauseStopButton:
 		return "the stop button was pressed in the controller app"
 	case CausePermissionTimeout:
 		return "a relayed permission request timed out with no answer"
-	case CausePermissionRelayError:
-		return "the permission relay failed"
-	case CauseQuestionDeliveryFailure:
-		return "delivering an AskUserQuestion answer failed"
 	case CauseSessionReaped:
 		return "the idle session process was reaped"
 	case CauseSessionExit:
@@ -1012,30 +1002,6 @@ func HarnessInterruptContext(cause HarnessCause) string {
 		"continue with the task.", string(cause), cause.Description())
 }
 
-// NeedsFollowUp reports whether an interrupt with this cause should be
-// labeled by a proactive follow-up message once the session goes idle. The
-// UserPromptSubmit hook only fires on the user's next prompt; for relay
-// failures the user never asked the agent to stop, so waiting for that prompt
-// would leave the model believing the user declined. Stop-like causes (turn
-// limit, budget cap, stop button, workflow cancel, reap/exit) must not start
-// a new turn and are labeled on the next UserPromptSubmit instead.
-func (c HarnessCause) NeedsFollowUp() bool {
-	switch c {
-	case CausePermissionTimeout, CausePermissionRelayError, CauseQuestionDeliveryFailure:
-		return true
-	}
-	return false
-}
-
-// HarnessInterruptFollowUp is the short labeled message sent as a new prompt
-// when hook additionalContext cannot reach the model in time.
-func HarnessInterruptFollowUp(cause HarnessCause) string {
-	return fmt.Sprintf("[claude-controller harness notice] Your last tool call was interrupted by the "+
-		"claude-controller harness, not the user (cause: %s - %s). The \"user does not want to proceed\" "+
-		"text was NOT the user's decision. Do not treat it as a rejection: check with the user before "+
-		"treating it as a decision, then continue.", string(cause), cause.Description())
-}
-
 // InterruptInteractive sends ESC, which gracefully interrupts the current
 // turn in interactive Claude Code without killing the process. It records no
 // harness cause; server-originated interrupts must use
@@ -1046,7 +1012,7 @@ func (m *Manager) InterruptInteractive(sessionID string) error {
 
 // InterruptInteractiveWithCause sends ESC like InterruptInteractive, but marks
 // the interrupt as originating from the claude-controller harness (turn limit,
-// budget cap, relay failure, ...) rather than the user. On success the cause
+// stop button, workflow cancel, ...) rather than the user. On success the cause
 // is recorded as the session's pending harness interrupt so it can later be
 // surfaced to the model and the web UI. Nothing is recorded if the ESC could
 // not be delivered.
@@ -1083,20 +1049,6 @@ func (m *Manager) ConsumeHarnessInterrupt(sessionID string) (HarnessCause, bool)
 		delete(m.harnessInterrupts, sessionID)
 	}
 	return cause, ok
-}
-
-// ConsumeHarnessFollowUp returns and clears the session's pending harness
-// interrupt only when its cause needs a proactive follow-up message;
-// other causes stay pending for the next UserPromptSubmit hook.
-func (m *Manager) ConsumeHarnessFollowUp(sessionID string) (HarnessCause, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	cause, ok := m.harnessInterrupts[sessionID]
-	if !ok || !cause.NeedsFollowUp() {
-		return "", false
-	}
-	delete(m.harnessInterrupts, sessionID)
-	return cause, true
 }
 
 // SignalStop records a Stop-hook event for the session (non-blocking).

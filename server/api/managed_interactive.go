@@ -1224,7 +1224,6 @@ func (s *Server) finishInteractiveTurn(sessionID string, broadcaster *managed.Br
 	s.pendingQuestions.Delete(sessionID)
 	_ = s.store.UpdateActivityState(sessionID, "waiting")
 	broadcaster.Send(`{"type":"done","exit_code":0}`)
-	s.deliverHarnessFollowUp(sessionID)
 }
 
 // interruptInteractiveWithCause sends a controller-originated (harness)
@@ -1249,28 +1248,4 @@ func (s *Server) recordHarnessInterruptEvent(sessionID string, cause managed.Har
 		"message": content,
 	})
 	s.manager.GetBroadcaster(sessionID).Send(string(eventJSON))
-}
-
-// deliverHarnessFollowUp is the fallback for harness interrupts whose
-// UserPromptSubmit additionalContext cannot reach the model in time (relay
-// failures, where no user prompt is coming): once the session is idle it
-// sends a short labeled follow-up through the normal per-session send path,
-// which supersedes any stale turn goroutine and serializes on the process's
-// send lock. The cause is consumed first so the follow-up's own
-// UserPromptSubmit hook does not label it a second time.
-func (s *Server) deliverHarnessFollowUp(sessionID string) {
-	if !s.manager.IsInteractiveRunning(sessionID) {
-		return
-	}
-	cause, ok := s.manager.ConsumeHarnessFollowUp(sessionID)
-	if !ok {
-		return
-	}
-	sess, err := s.store.GetSessionByID(sessionID)
-	if err != nil || sess == nil {
-		return
-	}
-	log.Printf("session %s: sending harness interrupt follow-up (cause %s)", sessionID, cause)
-	_ = s.store.UpdateActivityState(sessionID, "working")
-	s.sendMessageInteractive(sess, managed.HarnessInterruptFollowUp(cause), nil)
 }
