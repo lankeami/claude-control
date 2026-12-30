@@ -45,6 +45,7 @@ type MockManager struct {
 	InterruptInteractiveCalls int
 	InterruptCauses           []managed.HarnessCause // causes passed to InterruptInteractiveWithCause, in order
 	pendingHarness            map[string]managed.HarnessCause
+	pendingShutdown           map[string]string
 	TouchInteractiveCalls     int
 	OnEnsureInteractive       func(sessionID string, opts managed.InteractiveOpts) (*managed.InteractiveProc, error)
 	OnSendPrompt              func(sessionID, text string) error
@@ -277,6 +278,38 @@ func (m *MockManager) ConsumeHarnessInterrupt(sessionID string) (managed.Harness
 		delete(m.pendingHarness, sessionID)
 	}
 	return cause, ok
+}
+
+// RecordHarnessShutdown simulates a controller shutdown that typed /exit
+// (idle reap, kill, ...), leaving a note for the next UserPromptSubmit.
+func (m *MockManager) RecordHarnessShutdown(sessionID, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pendingShutdown == nil {
+		m.pendingShutdown = make(map[string]string)
+	}
+	m.pendingShutdown[sessionID] = reason
+}
+
+// DropHarnessNotes clears the session's pending harness interrupt cause and
+// shutdown note, mirroring managed.Manager.
+func (m *MockManager) DropHarnessNotes(sessionID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.pendingHarness, sessionID)
+	delete(m.pendingShutdown, sessionID)
+}
+
+// ConsumeHarnessShutdown returns and clears the session's pending harness
+// shutdown note, mirroring managed.Manager.
+func (m *MockManager) ConsumeHarnessShutdown(sessionID string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	reason, ok := m.pendingShutdown[sessionID]
+	if ok {
+		delete(m.pendingShutdown, sessionID)
+	}
+	return reason, ok
 }
 
 func (m *MockManager) InterruptCausesCopy() []managed.HarnessCause {

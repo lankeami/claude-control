@@ -92,6 +92,11 @@ type Manager struct {
 	// surfaced to the model. Guarded by mu. Kept on the Manager rather than
 	// the InteractiveProc so the cause survives the process exiting.
 	harnessInterrupts map[string]HarnessCause
+
+	// harnessShutdowns holds, per session, the reason of the most recent
+	// controller shutdown that typed /exit into the CLI and has not yet been
+	// surfaced to the model (issue #413). Guarded by mu.
+	harnessShutdowns map[string]string
 }
 
 func NewManager(cfg Config) *Manager {
@@ -100,6 +105,7 @@ func NewManager(cfg Config) *Manager {
 		procs:             make(map[string]*Process),
 		iprocs:            make(map[string]*InteractiveProc),
 		harnessInterrupts: make(map[string]HarnessCause),
+		harnessShutdowns:  make(map[string]string),
 		cprocs:            make(map[string]*CodexProc),
 		broadcasters:      make(map[string]*Broadcaster),
 		mutexes:           make(map[string]*sync.Mutex),
@@ -282,9 +288,26 @@ const (
 	ShutdownReasonClear  = "clear"
 	ShutdownReasonResume = "resume"
 	ShutdownReasonDelete = "delete"
+	// ShutdownReasonIdleReap is the cause the idle reaper records.
+	ShutdownReasonIdleReap = "idle reap"
 	// ShutdownReasonServer is the cause ShutdownAll reports.
 	ShutdownReasonServer = "server shutdown"
 )
+
+// ReasonEndsConversation reports whether a shutdown with reason ends the
+// session's CLI conversation: clear and delete erase it, and resume points
+// the session at a different one. Nothing recorded about the old
+// conversation (harness notes, durable shutdown rows) should outlive it.
+// TeardownWithReason drops pending harness notes for these reasons; a caller
+// that moves the session to a different conversation without calling it
+// (e.g. resume with no process running) must call DropHarnessNotes instead.
+func ReasonEndsConversation(reason string) bool {
+	switch reason {
+	case ShutdownReasonClear, ShutdownReasonDelete, ShutdownReasonResume:
+		return true
+	}
+	return false
+}
 
 // SetShutdownCallback installs a callback invoked after every Teardown or
 // ShutdownAll of a running process, with the session ID, cause and the
@@ -507,11 +530,20 @@ func (m *Manager) SpawnShell(sessionID string, opts ShellOpts) (*Process, error)
 // one was running, logs and reports the shutdown with reason (issue #416).
 // A failed shutdown is reported with its error, not as a clean stop.
 func (m *Manager) TeardownWithReason(sessionID string, timeout time.Duration, reason string) (err error) {
-	// Teardown ends the session's conversation (kill, clear, resume,
-	// delete): drop any pending harness cause so it never labels a later
-	// prompt or lingers in the map.
+	// Teardown stops the session's process (kill, clear, resume, delete):
+	// drop any pending harness interrupt cause so it never labels a later
+	// prompt or lingers in the map. Clear, resume and delete also end the
+	// conversation, so a pending shutdown note (e.g. from an idle reap) is
+	// dropped for them too, even with no process running. Kill keeps the
+	// conversation: a pending note survives when no process runs, and a
+	// running process's shutdown below replaces it with a kill note.
+	// Callers that end a conversation without calling TeardownWithReason
+	// must call DropHarnessNotes (see ReasonEndsConversation).
 	m.mu.Lock()
 	delete(m.harnessInterrupts, sessionID)
+	if ReasonEndsConversation(reason) {
+		delete(m.harnessShutdowns, sessionID)
+	}
 	m.mu.Unlock()
 	stopped := false
 	defer func() {

@@ -1096,6 +1096,72 @@ func (m *Manager) ConsumeHarnessInterrupt(sessionID string) (HarnessCause, bool)
 	return cause, ok
 }
 
+// recordHarnessShutdown sets or deletes the session's harness shutdown note
+// for reason: it records a note for reasons that keep the conversation and
+// deletes any pending note otherwise. The note says the controller typed
+// /exit into the session's CLI, so the next prompt of the resumed
+// conversation can tell the model the /exit was not the user's (issue #413).
+// Reasons that end the conversation (clear, delete, resume) leave no note:
+// the next prompt belongs to a conversation that never saw this /exit.
+// A server shutdown leaves none either: notes live only in memory, so it
+// would be lost with the exiting process. Known gap: after a restart the
+// resumed conversation's controller-typed /exit stays unlabeled.
+func (m *Manager) recordHarnessShutdown(sessionID, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ReasonEndsConversation(reason) || reason == ShutdownReasonServer {
+		delete(m.harnessShutdowns, sessionID)
+		return
+	}
+	m.harnessShutdowns[sessionID] = reason
+}
+
+// DropHarnessNotes clears the session's pending harness interrupt cause and
+// shutdown note. Callers use it when the session moves to a different
+// conversation without a teardown (e.g. resume with no process running).
+func (m *Manager) DropHarnessNotes(sessionID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.harnessInterrupts, sessionID)
+	delete(m.harnessShutdowns, sessionID)
+}
+
+// ConsumeHarnessShutdown returns and clears the reason of the session's
+// pending controller shutdown note.
+func (m *Manager) ConsumeHarnessShutdown(sessionID string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	reason, ok := m.harnessShutdowns[sessionID]
+	if ok {
+		delete(m.harnessShutdowns, sessionID)
+	}
+	return reason, ok
+}
+
+// HarnessShutdownContext is the text injected into the model's context on
+// the first prompt after the controller ended the previous CLI process by
+// typing /exit, which the CLI records as a command the user ran (issue #413).
+// The text comes from a fixed per-reason switch; the reason itself is never
+// interpolated, and unknown reasons get a constant fallback.
+func HarnessShutdownContext(reason string) string {
+	const prefix = "Note from the claude-controller harness: the most recent /exit command in this " +
+		"conversation (and its goodbye reply) was typed by the claude-controller harness, not the user, " +
+		"to end the previous Claude Code process"
+	var body string
+	switch reason {
+	case ShutdownReasonKill:
+		// Force Kill is the user's own action from the web UI: the /exit is
+		// the harness's, but the decision to stop is the user's.
+		body = " because the user force-killed the session from the claude-controller UI. " +
+			"The user deliberately stopped the work that was in progress: do not resume it unless the user asks you to."
+	case ShutdownReasonIdleReap:
+		body = " because the session was idle. The user did not exit or end the conversation; continue normally."
+	default:
+		body = " during a controller shutdown. The user did not exit or end the conversation; continue normally."
+	}
+	return prefix + body + harnessNoticeAuthenticity
+}
+
 // SignalStop records a Stop-hook event for the session (non-blocking).
 func (m *Manager) SignalStop(sessionID string) {
 	proc := m.getInteractive(sessionID)
@@ -1223,7 +1289,7 @@ func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration,
 	if !stillIdle {
 		return false
 	}
-	_ = m.shutdownInteractiveLocked(sessionID, proc, 10*time.Second, "idle reap")
+	_ = m.shutdownInteractiveLocked(sessionID, proc, 10*time.Second, ShutdownReasonIdleReap)
 	if onReap != nil {
 		onReap()
 	}
@@ -1234,9 +1300,11 @@ func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration,
 // it after timeout. The caller holds the per-session lock. On return the
 // process has exited and its iprocs entry has been removed (the Wait
 // goroutine deletes it before closing Done). The clearing ESC is not recorded
-// as a harness interrupt: the reaper only shuts down idle processes, and the
-// Teardown callers (kill, clear, resume, delete) end the conversation or are
-// the user's own action, so there is no in-flight tool call to relabel.
+// as a harness interrupt: the reaper only shuts down idle processes, clear,
+// resume and delete end the conversation, and kill (which keeps the
+// conversation) is the user's own action, so there is no in-flight tool call
+// to relabel. The /exit itself is labeled by a harness shutdown note for the
+// reasons that keep the conversation (kill, idle reap, direct shutdown).
 func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveProc, timeout time.Duration, reason string) error {
 	if proc == nil {
 		return nil
@@ -1249,14 +1317,33 @@ func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveP
 	log.Printf("session %s: writing ESC + /exit to interactive process (reason: %s)", sessionID, reason)
 	proc.PTY.Write([]byte("\x1b")) // clear any in-progress turn or input
 	time.Sleep(50 * time.Millisecond)
-	proc.PTY.Write([]byte("/exit\r"))
+	// Only label the /exit as the harness's when it reached the CLI. A failed
+	// write means the process is already exiting (e.g. the user's own /exit),
+	// and a wrong note is worse than a missing one.
+	_, writeErr := proc.PTY.Write([]byte("/exit\r"))
+	if writeErr != nil {
+		log.Printf("session %s: /exit write failed, no harness shutdown note recorded: %v", sessionID, writeErr)
+	}
 
+	exitedOnItsOwn := false
 	select {
 	case <-proc.Done:
-		return nil
+		exitedOnItsOwn = true
 	case <-time.After(timeout):
 		proc.Cmd.Process.Kill()
 		<-proc.Done
-		return nil
 	}
+	// Record the note only once the old process has exited: the dying CLI
+	// can still fire a UserPromptSubmit hook for the /exit, and the hook
+	// handler does not tell processes apart, so a note recorded earlier could
+	// be consumed by the process it describes instead of the next one.
+	// A process killed at the timeout never acted on /exit and may never
+	// have recorded it, so the note could point at an earlier /exit the user
+	// really ran: record none then (review round 3, #422).
+	if writeErr == nil && exitedOnItsOwn {
+		m.recordHarnessShutdown(sessionID, reason)
+	} else if writeErr == nil {
+		log.Printf("session %s: process killed after /exit timeout, no harness shutdown note recorded", sessionID)
+	}
+	return nil
 }
