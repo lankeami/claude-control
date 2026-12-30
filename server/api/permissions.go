@@ -90,6 +90,11 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 	case <-time.After(permissionTimeout):
 		s.permissions.Delete(sessionID)
 		_ = s.store.UpdateActivityState(sessionID, "working")
+		// The controller, not the user, denied this tool call: show it in
+		// the web UI as a harness notice. No ESC is sent and no pending
+		// UserPromptSubmit cause is set, since the deny message the hook
+		// returns already labels the rejection for the model.
+		s.recordHarnessInterruptEvent(sessionID, managed.CausePermissionTimeout)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
 			"decision": "deny",

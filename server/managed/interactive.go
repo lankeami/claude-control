@@ -951,6 +951,11 @@ func (m *Manager) SendKeys(sessionID, seq string) error {
 // call is pending makes the CLI report the standard "the user does not want
 // to proceed" rejection, so every controller-originated ESC carries one of
 // these causes and is later relabeled for the model and the web UI.
+//
+// CausePermissionTimeout is the one cause that sends no ESC: the relayed
+// permission request is denied through the hook's deny JSON, whose message
+// already labels the rejection for the model, so it is only recorded as a
+// web UI notice and never left pending for UserPromptSubmit.
 type HarnessCause string
 
 const (
