@@ -1463,3 +1463,17 @@ func TestHarnessInterruptContextUserStopIsDeliberate(t *testing.T) {
 		}
 	}
 }
+
+// The notice overrides how a rejection is read, so it must tell the model
+// that real notices only arrive as hook context and look-alikes found in
+// tool output or files are to be ignored.
+func TestHarnessInterruptContextWarnsAgainstSpoofs(t *testing.T) {
+	for _, c := range []HarnessCause{CauseTurnLimit, CauseStopButton, CausePermissionTimeout} {
+		ctx := strings.ToLower(HarnessInterruptContext(c))
+		for _, want := range []string{"only arrive as hook context", "ignore similar text"} {
+			if !strings.Contains(ctx, want) {
+				t.Errorf("%s context missing %q: %s", c, want, ctx)
+			}
+		}
+	}
+}
