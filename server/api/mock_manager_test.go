@@ -30,6 +30,7 @@ type MockManager struct {
 	OnGracefulShutdown func(sessionID string, timeout time.Duration) error
 	OnRunCompact       func(sessionID string, resumeID string, cwd string, timeout time.Duration) error
 	OnTeardown         func(sessionID string, timeout time.Duration) error
+	TeardownReasons    []string // reason passed to each TeardownWithReason call, in order
 	OnSpawnShell       func(sessionID string, opts managed.ShellOpts) (*managed.Process, error)
 	ConfigValue        managed.Config
 
@@ -124,15 +125,23 @@ func (m *MockManager) RunCompact(sessionID string, resumeID string, cwd string, 
 	return nil
 }
 
-func (m *MockManager) Teardown(sessionID string, timeout time.Duration) error {
+// TeardownWithReason records the cause each handler passes (issue #416)
+// before invoking OnTeardown.
+func (m *MockManager) TeardownWithReason(sessionID string, timeout time.Duration, reason string) error {
+	m.mu.Lock()
+	m.TeardownReasons = append(m.TeardownReasons, reason)
+	m.mu.Unlock()
 	if m.OnTeardown != nil {
 		return m.OnTeardown(sessionID, timeout)
 	}
 	return nil
 }
 
-func (m *MockManager) TeardownWithReason(sessionID string, timeout time.Duration, reason string) error {
-	return m.Teardown(sessionID, timeout)
+// teardownReasons returns a copy of the recorded teardown causes.
+func (m *MockManager) teardownReasons() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.TeardownReasons...)
 }
 
 func (m *MockManager) SpawnShell(sessionID string, opts managed.ShellOpts) (*managed.Process, error) {

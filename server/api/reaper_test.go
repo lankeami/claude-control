@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -358,4 +359,78 @@ func TestShutdownCallbackInsertsSystemMessage(t *testing.T) {
 		}
 	}
 	t.Fatalf("no system row naming the kill shutdown; got %+v", msgs)
+}
+
+// Review round 1 (#421): each handler that tears a session down must pass its
+// own cause, so the log line and system row name the real reason.
+func TestTeardownHandlersPassReason(t *testing.T) {
+	cases := []struct {
+		method, path, want string
+	}{
+		{"POST", "/kill", managed.ShutdownReasonKill},
+		{"POST", "/clear", managed.ShutdownReasonClear},
+		{"DELETE", "", managed.ShutdownReasonDelete},
+	}
+	for _, tc := range cases {
+		t.Run(tc.want, func(t *testing.T) {
+			ts, store, mock := setupMockTestServer(t)
+			sess, err := store.CreateManagedSession(t.TempDir(), "", 0, 0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req, _ := http.NewRequest(tc.method, ts.URL+"/api/sessions/"+sess.ID+tc.path, nil)
+			req.Header.Set("Authorization", "Bearer test-api-key")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode >= 300 {
+				t.Fatalf("status=%d", resp.StatusCode)
+			}
+			got := mock.teardownReasons()
+			if len(got) != 1 || got[0] != tc.want {
+				t.Fatalf("teardown reasons = %v, want [%s]", got, tc.want)
+			}
+		})
+	}
+}
+
+// Review round 1 (#421): clear and delete erase the conversation right after
+// the teardown, so a system row written for them would be wiped (clear sets
+// cleared_at, delete removes the session). They are recorded in the server
+// log only; every other cause still leaves a durable row.
+func TestShutdownCallbackSkipsRowForClearAndDelete(t *testing.T) {
+	for _, reason := range []string{managed.ShutdownReasonClear, managed.ShutdownReasonDelete} {
+		t.Run(reason, func(t *testing.T) {
+			store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			sess, err := store.CreateManagedSession(t.TempDir(), "", 0, 0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mgr := managed.NewManager(managed.Config{ClaudeBin: "cat"})
+			WireReaper(mgr, store)
+			proc, err := mgr.EnsureProcess(sess.ID, managed.SpawnOpts{CWD: "/tmp"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := mgr.TeardownWithReason(sess.ID, 2*time.Second, reason); err != nil {
+				t.Fatal(err)
+			}
+			<-proc.Done
+			msgs, err := store.ListMessages(sess.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range msgs {
+				if m.Role == "system" && strings.Contains(m.Content, "stopped by the controller") {
+					t.Fatalf("%s teardown wrote a row that is erased right after: %q", reason, m.Content)
+				}
+			}
+		})
+	}
 }
