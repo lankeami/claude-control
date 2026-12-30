@@ -434,3 +434,19 @@ func TestShutdownCallbackSkipsRowForClearAndDelete(t *testing.T) {
 		})
 	}
 }
+
+// Review round 1 (#421): a failed teardown records that the stop failed
+// instead of claiming the process stopped.
+func TestShutdownNoticeTextReportsFailure(t *testing.T) {
+	ok := shutdownNoticeText("s1", managed.ShutdownReasonKill, nil)
+	if !strings.Contains(ok, "stopped by the controller") || !strings.Contains(ok, "kill") {
+		t.Errorf("success text = %q", ok)
+	}
+	bad := shutdownNoticeText("s1", managed.ShutdownReasonKill, fmt.Errorf("signal refused"))
+	if strings.Contains(bad, "stopped by the controller") {
+		t.Errorf("failure text %q claims the process stopped", bad)
+	}
+	if !strings.Contains(bad, "failed") || !strings.Contains(bad, "signal refused") || !strings.Contains(bad, "kill") || !strings.Contains(bad, "s1") {
+		t.Errorf("failure text = %q, want reason, error and session", bad)
+	}
+}
