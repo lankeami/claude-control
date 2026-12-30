@@ -992,7 +992,7 @@ func (c HarnessCause) Description() string {
 	case CausePermissionTimeout:
 		return "a relayed permission request timed out with no answer"
 	case CauseWorkflowCancel:
-		return "a workflow cancelled this agent"
+		return "the workflow run or agent was cancelled from the controller app"
 	case CauseWorkflowTimeout:
 		return "a workflow step timed out"
 	}
