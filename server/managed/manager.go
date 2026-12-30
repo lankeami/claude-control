@@ -298,6 +298,9 @@ const (
 // session's CLI conversation: clear and delete erase it, and resume points
 // the session at a different one. Nothing recorded about the old
 // conversation (harness notes, durable shutdown rows) should outlive it.
+// TeardownWithReason drops pending harness notes for these reasons; a caller
+// that moves the session to a different conversation without calling it
+// (e.g. resume with no process running) must call DropHarnessNotes instead.
 func ReasonEndsConversation(reason string) bool {
 	switch reason {
 	case ShutdownReasonClear, ShutdownReasonDelete, ShutdownReasonResume:
@@ -534,6 +537,8 @@ func (m *Manager) TeardownWithReason(sessionID string, timeout time.Duration, re
 	// dropped for them too, even with no process running. Kill keeps the
 	// conversation: a pending note survives when no process runs, and a
 	// running process's shutdown below replaces it with a kill note.
+	// Callers that end a conversation without calling TeardownWithReason
+	// must call DropHarnessNotes (see ReasonEndsConversation).
 	m.mu.Lock()
 	delete(m.harnessInterrupts, sessionID)
 	if ReasonEndsConversation(reason) {
