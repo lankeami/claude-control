@@ -300,6 +300,52 @@ func TestSendKeysWritesRaw(t *testing.T) {
 	}
 }
 
+func TestHarnessInterruptRecordsCause(t *testing.T) {
+	m := newTestManager("cat")
+	_, err := m.EnsureInteractive("s-harness", InteractiveOpts{CWD: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.ShutdownInteractive("s-harness", time.Second)
+
+	if cause, ok := m.PendingHarnessInterrupt("s-harness"); ok {
+		t.Fatalf("expected no pending harness interrupt before interrupting, got %q", cause)
+	}
+
+	// A plain (user-originated) interrupt must not record a harness cause.
+	if err := m.InterruptInteractive("s-harness"); err != nil {
+		t.Fatal(err)
+	}
+	if cause, ok := m.PendingHarnessInterrupt("s-harness"); ok {
+		t.Fatalf("plain interrupt recorded a harness cause %q", cause)
+	}
+
+	if err := m.InterruptInteractiveWithCause("s-harness", "turn limit reached"); err != nil {
+		t.Fatal(err)
+	}
+	cause, ok := m.PendingHarnessInterrupt("s-harness")
+	if !ok || cause != "turn limit reached" {
+		t.Fatalf("PendingHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, "turn limit reached")
+	}
+
+	// Consuming returns the cause once and clears it.
+	cause, ok = m.ConsumeHarnessInterrupt("s-harness")
+	if !ok || cause != "turn limit reached" {
+		t.Fatalf("ConsumeHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, "turn limit reached")
+	}
+	if cause, ok := m.PendingHarnessInterrupt("s-harness"); ok {
+		t.Fatalf("cause still pending after consume: %q", cause)
+	}
+
+	// No process: the interrupt fails and no cause is recorded.
+	if err := m.InterruptInteractiveWithCause("no-such-session", "budget cap"); err == nil {
+		t.Fatal("expected error interrupting a session with no process")
+	}
+	if cause, ok := m.PendingHarnessInterrupt("no-such-session"); ok {
+		t.Fatalf("failed interrupt recorded a harness cause %q", cause)
+	}
+}
+
 func TestSignalStopDelivers(t *testing.T) {
 	m := newTestManager("cat")
 	_, err := m.EnsureInteractive("s4", InteractiveOpts{CWD: t.TempDir()})
