@@ -320,25 +320,25 @@ func TestHarnessInterruptRecordsCause(t *testing.T) {
 		t.Fatalf("plain interrupt recorded a harness cause %q", cause)
 	}
 
-	if err := m.InterruptInteractiveWithCause("s-harness", "turn limit reached"); err != nil {
+	if err := m.InterruptInteractiveWithCause("s-harness", CauseTurnLimit); err != nil {
 		t.Fatal(err)
 	}
 	cause, ok := m.PendingHarnessInterrupt("s-harness")
-	if !ok || cause != "turn limit reached" {
-		t.Fatalf("PendingHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, "turn limit reached")
+	if !ok || cause != CauseTurnLimit {
+		t.Fatalf("PendingHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, CauseTurnLimit)
 	}
 
 	// Consuming returns the cause once and clears it.
 	cause, ok = m.ConsumeHarnessInterrupt("s-harness")
-	if !ok || cause != "turn limit reached" {
-		t.Fatalf("ConsumeHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, "turn limit reached")
+	if !ok || cause != CauseTurnLimit {
+		t.Fatalf("ConsumeHarnessInterrupt = (%q, %v), want (%q, true)", cause, ok, CauseTurnLimit)
 	}
 	if cause, ok := m.PendingHarnessInterrupt("s-harness"); ok {
 		t.Fatalf("cause still pending after consume: %q", cause)
 	}
 
 	// No process: the interrupt fails and no cause is recorded.
-	if err := m.InterruptInteractiveWithCause("no-such-session", "budget cap"); err == nil {
+	if err := m.InterruptInteractiveWithCause("no-such-session", CauseStopButton); err == nil {
 		t.Fatal("expected error interrupting a session with no process")
 	}
 	if cause, ok := m.PendingHarnessInterrupt("no-such-session"); ok {
