@@ -1391,3 +1391,251 @@ func TestInteractiveNonSkillMessagePassesThrough(t *testing.T) {
 
 	mock.SignalStop(sess.ID)
 }
+
+// fakeInteractiveCLI writes a bash script that stands in for the interactive
+// Claude Code TUI under a PTY. Each spawn appends its argv to argsLog; every
+// prompt line read from the PTY appends an assistant transcript entry
+// ("reply from spawn N") to $FAKE_TRANSCRIPT; "/exit" (typed by
+// ShutdownInteractive) exits cleanly, like the real CLI.
+func fakeInteractiveCLI(t *testing.T, dir, argsLog string) string {
+	t.Helper()
+	path := filepath.Join(dir, "fake-claude.sh")
+	script := `#!/bin/bash
+echo "$*" >> "` + argsLog + `"
+spawn=$(wc -l < "` + argsLog + `" | tr -d ' ')
+echo "fake claude ready"
+while IFS= read -r line; do
+  case "$line" in
+    *"/exit"*) exit 0 ;;
+  esac
+  ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"text","text":"reply from spawn %s"}],"usage":{"input_tokens":1,"output_tokens":1}}}\n' "$ts" "$spawn" >> "$FAKE_TRANSCRIPT"
+done
+`
+	if err := os.WriteFile(path, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func readSpawnArgs(argsLog string) []string {
+	data, err := os.ReadFile(argsLog)
+	if err != nil {
+		return nil
+	}
+	var lines []string
+	for _, l := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return lines
+}
+
+// runFakeTurn waits for spawn number wantSpawns, plays the SessionStart hook,
+// waits for the fake CLI's assistant reply to stream over SSE, plays the Stop
+// hook, and waits for the turn's done event.
+func runFakeTurn(t *testing.T, ts *httptest.Server, sessionID, claudeSessionID, transcript, argsLog string, wantSpawns int, events <-chan string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for len(readSpawnArgs(argsLog)) < wantSpawns {
+		if time.Now().After(deadline) {
+			t.Fatalf("spawn %d never happened; spawns so far: %q", wantSpawns, readSpawnArgs(argsLog))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	startBody := fmt.Sprintf(`{"event":"session_start","claude_session_id":%q,"transcript_path":%q}`, claudeSessionID, transcript)
+	resp, err := postHookEvent(ts, sessionID, startBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	wantReply := fmt.Sprintf("reply from spawn %d", wantSpawns)
+	gotReply := false
+	timeout := time.After(20 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			t.Logf("spawn %d event: %s", wantSpawns, ev)
+			if !gotReply && strings.Contains(ev, wantReply) {
+				gotReply = true
+				resp, err := postHookEvent(ts, sessionID, `{"event":"stop"}`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				continue
+			}
+			if strings.Contains(ev, `"type":"done"`) {
+				if !gotReply {
+					t.Fatalf("turn on spawn %d ended without streaming %q (done event: %s)", wantSpawns, wantReply, ev)
+				}
+				return
+			}
+		case <-timeout:
+			t.Fatalf("turn on spawn %d timed out (reply streamed: %v)", wantSpawns, gotReply)
+		}
+	}
+}
+
+// Issue #390: after the idle reaper shuts down an interactive session, the
+// next message must transparently respawn the CLI with --resume and stream
+// the reply — no server restart required.
+func TestReapedSessionResumesOnNextMessage(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	configDir := filepath.Join(home, ".claude")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+
+	work := t.TempDir()
+	argsLog := filepath.Join(work, "spawns.log")
+	transcript := filepath.Join(work, "transcript.jsonl")
+	if err := os.WriteFile(transcript, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	bin := fakeInteractiveCLI(t, work, argsLog)
+
+	store, err := db.Open(filepath.Join(work, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+
+	mgr := managed.NewManager(managed.Config{
+		ClaudeBin:  bin,
+		ClaudeEnv:  []string{"CLAUDE_CONFIG_DIR=" + configDir, "FAKE_TRANSCRIPT=" + transcript},
+		Mode:       "interactive",
+		BinaryPath: "/usr/local/bin/claude-controller",
+		ServerPort: 8080,
+	})
+	WireReaper(mgr, store)
+	router := NewRouter(store, "test-api-key", mgr, filepath.Join(work, ".env"), nil, "test-server-id", nil, "default")
+	ts := httptest.NewServer(router)
+	t.Cleanup(ts.Close)
+
+	sess, err := store.CreateManagedSession(work, "", 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = mgr.ShutdownInteractive(sess.ID, 2*time.Second) })
+	claudeID := sess.ClaudeSessionID
+	if claudeID == "" {
+		claudeID = sess.ID
+	}
+
+	events := mgr.GetBroadcaster(sess.ID).Subscribe()
+
+	// Turn 1 on a fresh spawn.
+	resp, err := sendMessage(ts, sess.ID, "first message")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("first send: status %d", resp.StatusCode)
+	}
+	runFakeTurn(t, ts, sess.ID, claudeID, transcript, argsLog, 1, events)
+
+	// Reap the now-idle session.
+	time.Sleep(20 * time.Millisecond)
+	mgr.ReapIdle(time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for mgr.IsInteractiveRunning(sess.ID) {
+		if time.Now().After(deadline) {
+			t.Fatal("ReapIdle did not shut down the interactive process")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// The interactive reap must broadcast the reap event and reset the row
+	// to idle (issue #390) before the next message.
+	reapDeadline := time.After(5 * time.Second)
+waitReap:
+	for {
+		select {
+		case msg := <-events:
+			var evt map[string]any
+			if json.Unmarshal([]byte(msg), &evt) == nil && evt["reaped"] == true && evt["session_id"] == sess.ID {
+				break waitReap
+			}
+		case <-reapDeadline:
+			t.Fatal("no reap event broadcast for the reaped interactive session")
+		}
+	}
+	if got, err := store.GetSession(sess.ID); err != nil {
+		t.Fatal(err)
+	} else if got.ActivityState != "idle" {
+		t.Errorf("activity_state after interactive reap = %q, want idle", got.ActivityState)
+	}
+
+	// Turn 2: the next message must respawn with --resume and stream a reply.
+	resp, err = sendMessage(ts, sess.ID, "message after reap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("send after reap: status %d", resp.StatusCode)
+	}
+	runFakeTurn(t, ts, sess.ID, claudeID, transcript, argsLog, 2, events)
+
+	spawns := readSpawnArgs(argsLog)
+	if len(spawns) != 2 {
+		t.Fatalf("expected exactly 2 spawns, got %d: %q", len(spawns), spawns)
+	}
+	if !strings.Contains(spawns[1], "--resume "+claudeID) {
+		t.Errorf("respawn after reap args = %q, want --resume %s", spawns[1], claudeID)
+	}
+}
+
+// Issue #390 (review round 1): the send handler must mark the request with the
+// manager (which waits out an in-progress reap) BEFORE it records the user
+// message or flips activity_state to "working", so a reap's idle reset and
+// notice can never land after the user's message.
+func TestSendMessageInteractiveMarksRequestBeforeStateWrites(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-mark", "", 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type snapshot struct {
+		state string
+		msgs  int
+	}
+	seen := make(chan snapshot, 1)
+	mock.OnMarkInteractiveRequest = func(id string) {
+		got, _ := store.GetSession(id)
+		msgs, _ := store.ListMessages(id)
+		state := ""
+		if got != nil {
+			state = got.ActivityState
+		}
+		select {
+		case seen <- snapshot{state, len(msgs)}:
+		default:
+		}
+	}
+
+	resp, err := sendMessage(ts, sess.ID, "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	select {
+	case snap := <-seen:
+		if snap.state == "working" {
+			t.Errorf("activity_state was already %q when the request was marked", snap.state)
+		}
+		if snap.msgs != 0 {
+			t.Errorf("%d message rows existed when the request was marked, want 0", snap.msgs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler never called MarkInteractiveRequest")
+	}
+}

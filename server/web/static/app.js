@@ -2668,6 +2668,14 @@ document.addEventListener('alpine:init', () => {
               timestamp: new Date().toISOString()
             });
             this.$nextTick(() => this.scrollToBottom());
+          } else if (data.type === 'system' && data.reaped === true) {
+            // Idle reaper closed the process (issue #390). The next message
+            // respawns it with --resume, so tell the user and mark it idle.
+            const reapMsg = (window._ccApplyReapEvent || (() => null))(this.sessions, this.selectedSessionId, data);
+            if (reapMsg) {
+              this.chatMessages.push(reapMsg);
+              this.$nextTick(() => this.scrollToBottom());
+            }
           }
           // Worktree CWD change — refresh the entire file tree and git info
           if (data.type === 'cwd_change' && data.cwd) {

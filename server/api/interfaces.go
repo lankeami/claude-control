@@ -30,6 +30,7 @@ type SessionManager interface {
 	SetTranscript(sessionID, path string)
 	SignalStop(sessionID string)
 	TouchInteractive(sessionID string)
+	MarkInteractiveRequest(sessionID string)
 	StopEvents(sessionID string) <-chan struct{}
 	ShutdownInteractive(sessionID string, timeout time.Duration) error
 }

@@ -343,11 +343,17 @@ func (m *Manager) ReapIdle(maxIdle time.Duration) {
 				reaped = true
 			}
 		case kindInteractive:
-			if m.IsInteractiveRunning(c.id) {
-				log.Printf("reaping idle interactive process for session %s (idle %s)", c.id, c.idle.Round(time.Second))
-				m.ShutdownInteractive(c.id, 10*time.Second)
-				reaped = true
+			// The callback runs under the per-session lock (issue #390) so a
+			// message arriving mid-reap sees its side effects first.
+			id, idle := c.id, c.idle
+			var cb func()
+			if onReap != nil {
+				cb = func() { onReap(id, idle) }
 			}
+			if m.reapInteractiveIfIdle(c.id, maxIdle, cb) {
+				log.Printf("reaped idle interactive process for session %s (idle %s)", c.id, c.idle.Round(time.Second))
+			}
+			continue
 		case kindCodex:
 			if m.IsCodexRunning(c.id) {
 				log.Printf("reaping idle codex process for session %s (idle %s)", c.id, c.idle.Round(time.Second))

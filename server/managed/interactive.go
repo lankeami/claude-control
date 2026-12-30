@@ -696,6 +696,21 @@ func (m *Manager) TouchInteractive(sessionID string) {
 	}
 }
 
+// MarkInteractiveRequest records that a new user message is about to be
+// handled for the session. It takes the per-session lock (issue #390), so:
+//
+//   - if the idle reaper has not yet re-checked the session, the touch keeps
+//     the process alive and the reap is skipped; and
+//   - if a reap is already in progress, it blocks until the shutdown and the
+//     reap callback (idle reset, reap notice) have finished, so the caller's
+//     own state writes ("working", the user message) always land after them.
+func (m *Manager) MarkInteractiveRequest(sessionID string) {
+	mu := m.sessionMutex(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	m.TouchInteractive(sessionID)
+}
+
 func (m *Manager) getInteractive(sessionID string) *InteractiveProc {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1016,8 +1031,48 @@ func (m *Manager) SetTranscript(sessionID, path string) {
 // ShutdownInteractive ends the interactive session gracefully by typing
 // /exit, then kills the process if it doesn't exit within timeout.
 // No-op if no interactive process is running.
+//
+// The per-session lock is held from the /exit keystroke until the process has
+// exited and its iprocs entry is gone (issue #390), so a concurrent
+// EnsureInteractive waits and spawns a fresh process instead of being handed
+// the dying one.
 func (m *Manager) ShutdownInteractive(sessionID string, timeout time.Duration) error {
-	proc := m.getInteractive(sessionID)
+	mu := m.sessionMutex(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	return m.shutdownInteractiveLocked(m.getInteractive(sessionID), timeout)
+}
+
+// reapInteractiveIfIdle shuts the session's interactive process down only if
+// it is still idle past maxIdle once the per-session lock is held, so a
+// message that touched the session after ReapIdle picked it as a candidate is
+// not lost to a stale reap (issue #390). onReap, if non-nil, runs before the
+// lock is released so a message waiting in MarkInteractiveRequest or
+// EnsureInteractive only proceeds after the reap's side effects. Reports
+// whether it reaped.
+func (m *Manager) reapInteractiveIfIdle(sessionID string, maxIdle time.Duration, onReap func()) bool {
+	mu := m.sessionMutex(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	m.mu.Lock()
+	proc := m.iprocs[sessionID]
+	stillIdle := proc != nil && time.Since(proc.LastActivity) > maxIdle
+	m.mu.Unlock()
+	if !stillIdle {
+		return false
+	}
+	_ = m.shutdownInteractiveLocked(proc, 10*time.Second)
+	if onReap != nil {
+		onReap()
+	}
+	return true
+}
+
+// shutdownInteractiveLocked types /exit and waits for proc to exit, killing
+// it after timeout. The caller holds the per-session lock. On return the
+// process has exited and its iprocs entry has been removed (the Wait
+// goroutine deletes it before closing Done).
+func (m *Manager) shutdownInteractiveLocked(proc *InteractiveProc, timeout time.Duration) error {
 	if proc == nil {
 		return nil
 	}
