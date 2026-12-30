@@ -175,6 +175,36 @@ func TestWebMessageKeepsSupersedingQuestion(t *testing.T) {
 	}
 }
 
+// TestWebMessageKeepsSupersedingPermission: if a newer permission request
+// replaces the one the dismissal captured while its ESC is in flight, the
+// newer request must survive, receive nothing on its ResponseCh, and no
+// permission_cleared event may drop its card (#420 review).
+func TestWebMessageKeepsSupersedingPermission(t *testing.T) {
+	e := newInteractiveSendEnv(t, "input_needed", true)
+	older := &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1), CreatedAt: time.Now()}
+	e.s.permissions.Set(e.id, older)
+	newer := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan PermissionReply, 1), CreatedAt: time.Now()}
+	e.mock.OnInterruptInteractiveWithCause = func(string, managed.HarnessCause) error {
+		e.s.permissions.Set(e.id, newer)
+		return nil
+	}
+	events := e.mock.GetBroadcaster(e.id).Subscribe()
+
+	e.send(t, "hello")
+
+	if got := e.s.permissions.Get(e.id); got != newer {
+		t.Errorf("pending permission = %v, want the superseding request kept", got)
+	}
+	select {
+	case v := <-newer.ResponseCh:
+		t.Errorf("superseding request received %+v", v)
+	default:
+	}
+	if sawEventType(drainEvents(events), "permission_cleared") {
+		t.Error("permission_cleared sent although the dismissed request was superseded")
+	}
+}
+
 func drainEvents(events chan string) []string {
 	var out []string
 	for {
@@ -251,32 +281,72 @@ func (e *questionTestEnv) waitForPrompt(msg string) bool {
 }
 
 // TestWebMessageWhenDismissInterruptFailsStillSends: if the labeling ESC
-// fails, no harness cause is recorded, and the user's message is still
-// persisted and sent.
+// fails, no harness cause is recorded, the user's message is still persisted
+// and sent, and the pending question/permission is left untouched: nothing
+// was dismissed, so no entry is cleared, no value is sent on the
+// permission's ResponseCh and no *_cleared event goes out.
 func TestWebMessageWhenDismissInterruptFailsStillSends(t *testing.T) {
-	e := newInteractiveSendEnv(t, "waiting", true)
-	e.s.pendingQuestions.Set(e.id, &PendingQuestion{ToolUseID: "toolu_q", Questions: []PendingQuestionItem{storedQuestion(2, false)}, CreatedAt: time.Now()})
-	e.mock.OnInterruptInteractiveWithCause = func(string, managed.HarnessCause) error {
-		return errors.New("pty write failed")
+	cases := []struct {
+		name         string
+		seedQ, seedP bool
+	}{
+		{"question pending", true, false},
+		{"permission pending", false, true},
 	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newInteractiveSendEnv(t, "waiting", true)
+			if tc.seedQ {
+				seedQuestion(e)
+			}
+			var perm *PendingPermission
+			if tc.seedP {
+				perm = &PendingPermission{ToolName: "Bash", ResponseCh: make(chan PermissionReply, 1), CreatedAt: time.Now()}
+				e.s.permissions.Set(e.id, perm)
+			}
+			e.mock.OnInterruptInteractiveWithCause = func(string, managed.HarnessCause) error {
+				return errors.New("pty write failed")
+			}
+			events := e.mock.GetBroadcaster(e.id).Subscribe()
 
-	rec := e.send(t, "hello")
+			rec := e.send(t, "hello")
 
-	if !strings.Contains(rec.Body.String(), "started") {
-		t.Errorf("response = %q, want started", rec.Body.String())
-	}
-	if c := e.mock.InterruptCausesCopy(); len(c) != 0 {
-		t.Fatalf("harness causes = %v, want none", c)
-	}
-	harnessIdx, userIdx := e.messageIndexes(t)
-	if harnessIdx != -1 {
-		t.Error("harness_interrupt row persisted although the ESC failed")
-	}
-	if userIdx == -1 {
-		t.Error("user message row not persisted")
-	}
-	if !e.waitForPrompt("hello") {
-		t.Errorf("prompt never reached SendPrompt (sent=%q)", e.mock.SentPromptsCopy())
+			if !strings.Contains(rec.Body.String(), "started") {
+				t.Errorf("response = %q, want started", rec.Body.String())
+			}
+			if c := e.mock.InterruptCausesCopy(); len(c) != 0 {
+				t.Fatalf("harness causes = %v, want none", c)
+			}
+			harnessIdx, userIdx := e.messageIndexes(t)
+			if harnessIdx != -1 {
+				t.Error("harness_interrupt row persisted although the ESC failed")
+			}
+			if userIdx == -1 {
+				t.Error("user message row not persisted")
+			}
+			if !e.waitForPrompt("hello") {
+				t.Errorf("prompt never reached SendPrompt (sent=%q)", e.mock.SentPromptsCopy())
+			}
+			if tc.seedQ {
+				if q := e.s.pendingQuestions.Get(e.id); q == nil || q.ToolUseID != "toolu_q" {
+					t.Errorf("pending question = %v, want toolu_q left in place", q)
+				}
+			}
+			if tc.seedP {
+				if e.s.permissions.Get(e.id) != perm {
+					t.Error("pending permission changed although the ESC failed")
+				}
+				select {
+				case v := <-perm.ResponseCh:
+					t.Errorf("permission answered with %+v although the ESC failed", v)
+				default:
+				}
+			}
+			evs := drainEvents(events)
+			if sawEventType(evs, "question_cleared") || sawEventType(evs, "permission_cleared") {
+				t.Error("a *_cleared event was sent although the ESC failed")
+			}
+		})
 	}
 }
 
