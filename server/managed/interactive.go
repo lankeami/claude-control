@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -1233,10 +1232,11 @@ func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveP
 	if proc == nil {
 		return nil
 	}
-	// Every ESC and /exit write is logged with its cause and caller so a
-	// shutdown can be explained after the fact (issue #416).
-	caller := callerName(2)
-	log.Printf("session %s: writing ESC + /exit to interactive process (reason: %s, caller: %s)", sessionID, reason, caller)
+	// Every ESC and /exit write is logged with its cause so a shutdown can be
+	// explained after the fact (issue #416). The reason already names the
+	// originating path (kill, clear, resume, delete, server shutdown, idle
+	// reap), so no stack lookup is needed.
+	log.Printf("session %s: writing ESC + /exit to interactive process (reason: %s)", sessionID, reason)
 	proc.PTY.Write([]byte("\x1b")) // clear any in-progress turn or input
 	time.Sleep(50 * time.Millisecond)
 	proc.PTY.Write([]byte("/exit\r"))
@@ -1249,17 +1249,4 @@ func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveP
 		<-proc.Done
 		return nil
 	}
-}
-
-// callerName returns the function name skip frames above its caller, for
-// shutdown logging.
-func callerName(skip int) string {
-	pc, _, _, ok := runtime.Caller(skip)
-	if !ok {
-		return "unknown"
-	}
-	if fn := runtime.FuncForPC(pc); fn != nil {
-		return fn.Name()
-	}
-	return "unknown"
 }
