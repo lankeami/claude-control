@@ -874,7 +874,7 @@
                       </div>
                     </div>
                   </template>
-                  <template x-if="!msg.isAutoContinue && msg.role !== 'activity' && msg.role !== 'narration' && msg.role !== 'shell' && msg.role !== 'shell_output' && msg.role !== 'question' && msg.role !== 'question_error' && msg.role !== 'question_stuck'">
+                  <template x-if="!msg.isAutoContinue && msg.role !== 'activity' && msg.role !== 'narration' && msg.role !== 'shell' && msg.role !== 'shell_output' && msg.role !== 'question' && msg.role !== 'question_error' && msg.role !== 'question_stuck' && msg.role !== 'harness_interrupt'">
                     <div class="chat-bubble"
                          :class="bubbleClass(msg, idx)"
                          x-html="bubbleHTML(msg)">

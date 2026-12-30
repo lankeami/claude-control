@@ -321,6 +321,10 @@ func (s *Server) interruptManagedSession(sessionID string, cause managed.Harness
 		return nil
 	}
 	if s.manager.IsInteractiveRunning(sessionID) {
+		// No turn running: send the ESC, but record no cause (see handleInterrupt).
+		if !s.sessionTurnActive(sessionID) {
+			return s.manager.InterruptInteractive(sessionID)
+		}
 		return s.interruptInteractiveWithCause(sessionID, cause)
 	}
 	return s.manager.Interrupt(sessionID)

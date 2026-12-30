@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jaychinthrajah/claude-controller/server/managed"
 )
 
 func readAPIKey(keyFile string) (string, error) {
@@ -254,7 +256,9 @@ func permissionDenyMessage(source, reason string) string {
 		source = "harness"
 	}
 	if source == "harness" {
-		if reason == "" {
+		// Only a known cause is named; anything else on the hook port is
+		// reported as unknown so arbitrary text never reaches the model.
+		if !managed.HarnessCause(reason).Valid() {
 			reason = "unknown"
 		}
 		return fmt.Sprintf("Denied by the claude-controller harness, not the user (cause: %s). "+

@@ -1062,15 +1062,6 @@ func (m *Manager) recordHarnessInterrupt(sessionID string, cause HarnessCause) {
 	m.harnessInterrupts[sessionID] = cause
 }
 
-// PendingHarnessInterrupt reports the cause of the session's pending harness
-// interrupt without clearing it.
-func (m *Manager) PendingHarnessInterrupt(sessionID string) (HarnessCause, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	cause, ok := m.harnessInterrupts[sessionID]
-	return cause, ok
-}
-
 // ConsumeHarnessInterrupt returns and clears the session's pending harness
 // interrupt cause.
 func (m *Manager) ConsumeHarnessInterrupt(sessionID string) (HarnessCause, bool) {
