@@ -170,6 +170,7 @@ func RunPermissionRequest(sessionID string, port int, keyFile string, stdin io.R
 	var result struct {
 		Decision string `json:"decision"`
 		Reason   string `json:"reason"`
+		Source   string `json:"source"`
 	}
 	if err := json.Unmarshal(respBody, &result); err != nil {
 		return err
@@ -181,10 +182,7 @@ func RunPermissionRequest(sessionID string, port int, keyFile string, stdin io.R
 		behavior = "allow"
 	case "deny":
 		behavior = "deny"
-		message = "Denied by user via Claude Controller"
-		if result.Reason != "" {
-			message += " (" + result.Reason + ")"
-		}
+		message = permissionDenyMessage(result.Source, result.Reason)
 	default:
 		return nil // unknown decision: stay silent, TUI dialog takes over
 	}
@@ -204,6 +202,29 @@ func RunPermissionRequest(sessionID string, port int, keyFile string, stdin io.R
 	}
 	_, err = stdout.Write(out)
 	return err
+}
+
+// permissionDenyMessage labels a relayed deny. A deny the claude-controller
+// harness produced (source "harness", or a legacy server's reason "timeout")
+// must never read as the user's decision, so the model checks with the user
+// instead of treating it as a rejection (#410).
+func permissionDenyMessage(source, reason string) string {
+	if reason == "timeout" {
+		reason = "permission_timeout"
+		source = "harness"
+	}
+	if source == "harness" {
+		if reason == "" {
+			reason = "unknown"
+		}
+		return fmt.Sprintf("Denied by the claude-controller harness, not the user (cause: %s). "+
+			"The user did not reject this tool call; check with the user before assuming they do not want it.", reason)
+	}
+	msg := "Denied by user via Claude Controller"
+	if reason != "" {
+		msg += " (" + reason + ")"
+	}
+	return msg
 }
 
 // RunPreToolUse handles the pre_tool_use hook event for skill enforcement.

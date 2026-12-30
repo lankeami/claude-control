@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/jaychinthrajah/claude-controller/server/managed"
 )
 
 type PendingPermission struct {
@@ -84,12 +86,16 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 	case decision := <-pending.ResponseCh:
 		s.permissions.Delete(sessionID)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"decision": decision})
+		json.NewEncoder(w).Encode(map[string]string{"decision": decision, "source": "user"})
 	case <-time.After(permissionTimeout):
 		s.permissions.Delete(sessionID)
 		_ = s.store.UpdateActivityState(sessionID, "working")
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"decision": "deny", "reason": "timeout"})
+		json.NewEncoder(w).Encode(map[string]string{
+			"decision": "deny",
+			"reason":   string(managed.CausePermissionTimeout),
+			"source":   "harness",
+		})
 	case <-r.Context().Done():
 		s.permissions.Delete(sessionID)
 		return

@@ -552,7 +552,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 
 			if shouldInterrupt {
 				log.Printf("session %s: hit max turns (%d), interrupting", sessionID, maxTurns)
-				_ = s.manager.InterruptInteractiveWithCause(sessionID, managed.CauseTurnLimit)
+				_ = s.interruptInteractiveWithCause(sessionID, managed.CauseTurnLimit)
 			}
 		case "user":
 			if !hasOnlyTextContent(entry.Message.Content) {
@@ -1225,6 +1225,30 @@ func (s *Server) finishInteractiveTurn(sessionID string, broadcaster *managed.Br
 	_ = s.store.UpdateActivityState(sessionID, "waiting")
 	broadcaster.Send(`{"type":"done","exit_code":0}`)
 	s.deliverHarnessFollowUp(sessionID)
+}
+
+// interruptInteractiveWithCause sends a controller-originated (harness)
+// interrupt and, once it reached the session, records it: a persisted
+// harness_interrupt message plus a {"type":"harness_interrupt","cause":...}
+// SSE event, so the web UI can show it apart from a user rejection (#410).
+func (s *Server) interruptInteractiveWithCause(sessionID string, cause managed.HarnessCause) error {
+	if err := s.manager.InterruptInteractiveWithCause(sessionID, cause); err != nil {
+		return err
+	}
+	s.recordHarnessInterruptEvent(sessionID, cause)
+	return nil
+}
+
+// recordHarnessInterruptEvent persists and broadcasts a harness interrupt.
+func (s *Server) recordHarnessInterruptEvent(sessionID string, cause managed.HarnessCause) {
+	content := fmt.Sprintf("Interrupted by the claude-controller harness (%s): %s", cause, cause.Description())
+	_, _ = s.store.CreateMessage(sessionID, "harness_interrupt", content, 0)
+	eventJSON, _ := json.Marshal(map[string]string{
+		"type":    "harness_interrupt",
+		"cause":   string(cause),
+		"message": content,
+	})
+	s.manager.GetBroadcaster(sessionID).Send(string(eventJSON))
 }
 
 // deliverHarnessFollowUp is the fallback for harness interrupts whose
