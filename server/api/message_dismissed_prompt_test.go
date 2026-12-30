@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -702,5 +703,48 @@ func TestPermissionLongPollAnsweredAtDeadline(t *testing.T) {
 				t.Errorf("activity_state = %q, want input_needed left as is by the timeout branch", sess.ActivityState)
 			}
 		})
+	}
+}
+
+// TestPermissionLongPollDisconnectKeepsNewerRequest: a stale long-poll whose
+// client disconnects must not clear a newer pending request for the same
+// session (#420 review).
+func TestPermissionLongPollDisconnectKeepsNewerRequest(t *testing.T) {
+	orig := permissionTimeout
+	permissionTimeout = 3 * time.Second
+	t.Cleanup(func() { permissionTimeout = orig })
+	e := newInteractiveSendEnv(t, "waiting", true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		req := httptest.NewRequest("POST", "/api/sessions/"+e.id+"/permission-request", strings.NewReader(`{"tool_name":"Bash","description":"run ls","input":{"command":"ls"}}`)).WithContext(ctx)
+		req.SetPathValue("id", e.id)
+		e.s.handlePermissionRequest(httptest.NewRecorder(), req)
+		close(done)
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for e.s.permissions.Get(e.id) == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("permission request never became pending")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	newer := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan PermissionReply, 1), CreatedAt: time.Now()}
+	e.s.permissions.Set(e.id, newer)
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("long-poll did not end after the client disconnected")
+	}
+	if got := e.s.permissions.Get(e.id); got != newer {
+		t.Errorf("pending permission = %v, want the newer request kept", got)
+	}
+	select {
+	case v := <-newer.ResponseCh:
+		t.Errorf("newer request received %+v from the stale long-poll", v)
+	default:
 	}
 }
