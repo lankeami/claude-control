@@ -50,6 +50,10 @@ type MockManager struct {
 	OnSendKeys                func(sessionID, seq string) error
 	OnShutdownInteractive     func(sessionID string, timeout time.Duration) error
 	OnMarkInteractiveRequest  func(sessionID string)
+	// OnInterruptInteractiveWithCause, when set, can fail the ESC like the
+	// real Manager does for a session with no process; on error nothing is
+	// counted or recorded.
+	OnInterruptInteractiveWithCause func(sessionID string, cause managed.HarnessCause) error
 }
 
 func NewMockManager() *MockManager {
@@ -226,6 +230,14 @@ func (m *MockManager) InterruptInteractive(sessionID string) error {
 // InterruptInteractiveWithCause counts as an InterruptInteractive call and
 // records the harness cause.
 func (m *MockManager) InterruptInteractiveWithCause(sessionID string, cause managed.HarnessCause) error {
+	m.mu.Lock()
+	hook := m.OnInterruptInteractiveWithCause
+	m.mu.Unlock()
+	if hook != nil {
+		if err := hook(sessionID, cause); err != nil {
+			return err
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.InterruptInteractiveCalls++

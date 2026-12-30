@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -276,5 +277,56 @@ wait:
 	}
 	if n != 1 {
 		t.Errorf("persisted workflow_cancel harness_interrupt rows = %d, want 1", n)
+	}
+}
+
+// TestFailedHarnessInterruptRecordsNothing: when the ESC cannot be delivered
+// (the real Manager errors for a session with no process), the stop button
+// returns 404 and no harness_interrupt row or SSE event is produced.
+func TestFailedHarnessInterruptRecordsNothing(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/harness-fail", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.SetInteractiveRunning(sess.ID, true)
+	mock.OnInterruptInteractiveWithCause = func(string, managed.HarnessCause) error {
+		return errors.New("no interactive process")
+	}
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+
+	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/interrupt", nil)
+	req.Header.Set("Authorization", "Bearer test-api-key")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("interrupt status = %d, want 404", resp.StatusCode)
+	}
+
+	timeout := time.After(300 * time.Millisecond)
+wait:
+	for {
+		select {
+		case msg := <-ch:
+			if strings.Contains(msg, `"harness_interrupt"`) {
+				t.Fatalf("failed interrupt emitted %s", msg)
+			}
+		case <-timeout:
+			break wait
+		}
+	}
+	msgs, _ := store.ListMessages(sess.ID)
+	for _, m := range msgs {
+		if m.Role == "harness_interrupt" {
+			t.Fatalf("failed interrupt persisted %q", m.Content)
+		}
+	}
+	if _, ok := mock.ConsumeHarnessInterrupt(sess.ID); ok {
+		t.Error("failed interrupt left a pending cause")
 	}
 }
