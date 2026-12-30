@@ -341,3 +341,58 @@ wait:
 		t.Error("failed interrupt left a pending cause")
 	}
 }
+
+// TestStopButtonDuringPendingToolCallRecordsCause: a pending permission
+// request (activity "input_needed") or AskUserQuestion (activity "waiting")
+// is exactly where an ESC turns into the CLI's "user does not want to
+// proceed" rejection, so the stop button must record its harness cause there
+// too (#410 review round 3).
+func TestStopButtonDuringPendingToolCallRecordsCause(t *testing.T) {
+	old := escStopFallback
+	escStopFallback = 10 * time.Millisecond
+	defer func() { escStopFallback = old }()
+
+	cases := []struct {
+		name  string
+		state string
+		seed  func(e *questionTestEnv)
+	}{
+		{"permission pending", "input_needed", func(e *questionTestEnv) {
+			e.s.permissions.Set(e.id, &PendingPermission{ToolName: "Bash", ResponseCh: make(chan string, 1), CreatedAt: time.Now()})
+		}},
+		{"question pending", "waiting", func(e *questionTestEnv) {
+			e.s.pendingQuestions.Set(e.id, &PendingQuestion{ToolUseID: "toolu_q", Questions: []PendingQuestionItem{storedQuestion(2, false)}, CreatedAt: time.Now()})
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newQuestionTestEnv(t)
+			e.mock.SetInteractiveRunning(e.id, true)
+			if err := e.s.store.UpdateActivityState(e.id, tc.state); err != nil {
+				t.Fatal(err)
+			}
+			tc.seed(e)
+
+			req := httptest.NewRequest("POST", "/api/sessions/"+e.id+"/interrupt", nil)
+			req.SetPathValue("id", e.id)
+			rec := httptest.NewRecorder()
+			e.s.handleInterrupt(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("interrupt status = %d body=%s", rec.Code, rec.Body.String())
+			}
+			if c := e.mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseStopButton {
+				t.Fatalf("harness causes = %v, want [stop_button]", c)
+			}
+			msgs, _ := e.s.store.ListMessages(e.id)
+			rows := 0
+			for _, m := range msgs {
+				if m.Role == "harness_interrupt" {
+					rows++
+				}
+			}
+			if rows != 1 {
+				t.Fatalf("harness_interrupt rows = %d, want 1", rows)
+			}
+		})
+	}
+}
