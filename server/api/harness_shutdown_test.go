@@ -114,6 +114,36 @@ func TestResumeHandlerDropsHarnessNotes(t *testing.T) {
 	}
 }
 
+// Review round 3 (#422): a resume rejected before the session switches
+// conversations must keep the old conversation's pending note.
+func TestFailedResumeKeepsHarnessNotes(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	ts, store, mock := setupMockTestServer(t)
+	cwd := t.TempDir()
+	sess, err := store.CreateManagedSession(cwd, "", 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.RecordHarnessShutdown(sess.ID, managed.ShutdownReasonIdleReap)
+
+	const unknown = "99999999-2222-3333-4444-666666666666"
+	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/resume", strings.NewReader(`{"session_id":"`+unknown+`"}`))
+	req.Header.Set("Authorization", "Bearer test-api-key")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode < 400 || resp.StatusCode >= 500 {
+		t.Fatalf("status=%d, want 4xx for an unknown session_id", resp.StatusCode)
+	}
+	if r, ok := mock.ConsumeHarnessShutdown(sess.ID); !ok || r != managed.ShutdownReasonIdleReap {
+		t.Fatalf("note after failed resume = (%q, %v), want (%q, true)", r, ok, managed.ShutdownReasonIdleReap)
+	}
+}
+
 // Review (#422): end to end on a real Manager. An idle reap types /exit, the
 // next message respawns the process, and the respawned CLI's first
 // UserPromptSubmit gets the reap's note exactly once.
