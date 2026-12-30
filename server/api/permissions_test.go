@@ -279,7 +279,7 @@ func TestPermissionDenyUserSource(t *testing.T) {
 	sess, _ := store.CreateManagedSession("/tmp/test", `["Read"]`, 50, 5.0, 0)
 	ch := postPermissionRequest(t, ts.URL, sess.ID)
 
-	time.Sleep(100 * time.Millisecond)
+	waitPermissionPending(t, ts.URL, sess.ID)
 
 	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sess.ID+"/permission-respond", strings.NewReader(`{"decision":"deny"}`))
 	req.Header.Set("Authorization", "Bearer test-api-key")
@@ -307,4 +307,26 @@ func TestPermissionDenyUserSource(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("permission-request did not complete after respond")
 	}
+}
+
+// waitPermissionPending polls GET /pending-permission until the long-poll
+// request is registered, instead of assuming a fixed sleep is long enough.
+func waitPermissionPending(t *testing.T, baseURL, sessionID string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		req, _ := http.NewRequest("GET", baseURL+"/api/sessions/"+sessionID+"/pending-permission", nil)
+		req.Header.Set("Authorization", "Bearer test-api-key")
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			var body map[string]interface{}
+			json.NewDecoder(resp.Body).Decode(&body)
+			resp.Body.Close()
+			if body["pending"] == true {
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("permission request never became pending")
 }
