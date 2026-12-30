@@ -79,3 +79,151 @@ func TestWriterAppendsAndRotatesExistingFile(t *testing.T) {
 		t.Errorf("rotated content = %q", old)
 	}
 }
+
+// Review round 1 (#421): the log records session IDs, paths and errors, so it
+// must be private to the owning user like api.key (0700 dir, 0600 files),
+// including rotated backups and a pre-existing world-readable install.
+func TestWriterFilesArePrivate(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "logs")
+	path := filepath.Join(dir, "server.log")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("old\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	w, err := New(path, 10, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if _, err := w.Write([]byte("0123456789\n")); err != nil { // forces a rotation
+		t.Fatal(err)
+	}
+	check := func(p string, want os.FileMode) {
+		t.Helper()
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fi.Mode().Perm(); got != want {
+			t.Errorf("%s mode = %o, want %o", p, got, want)
+		}
+	}
+	check(dir, 0700)
+	check(path, 0600)
+	check(path+".1", 0600)
+}
+
+func TestWriteAfterCloseFails(t *testing.T) {
+	w, err := New(filepath.Join(t.TempDir(), "server.log"), 100, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("x")); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Fatalf("Write after Close err = %v, want closed error", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("second Close err = %v, want nil", err)
+	}
+}
+
+// maxBackups <= 0 truncates by removing the old file without keeping a backup.
+func TestWriterZeroBackupsKeepsNoBackup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.log")
+	w, err := New(path, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	for _, s := range []string{"first-line\n", "second-line\n"} {
+		if _, err := w.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(path + ".1"); !os.IsNotExist(err) {
+		t.Errorf("backup exists with maxBackups=0 (err=%v)", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "second-line\n" {
+		t.Errorf("active log = %q, want only the newest write", data)
+	}
+}
+
+// A single write larger than maxBytes into an empty file is written whole
+// without rotating an empty file into a backup.
+func TestWriterOversizeFirstWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.log")
+	w, err := New(path, 10, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	big := strings.Repeat("b", 50)
+	if n, err := w.Write([]byte(big)); err != nil || n != 50 {
+		t.Fatalf("Write = %d, %v", n, err)
+	}
+	if _, err := os.Stat(path + ".1"); !os.IsNotExist(err) {
+		t.Errorf("empty file was rotated into a backup (err=%v)", err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != big {
+		t.Errorf("active log = %q", data)
+	}
+}
+
+// Backups are ordered newest first: .1 holds the most recent rotated file.
+func TestWriterBackupOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.log")
+	w, err := New(path, 10, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	for _, s := range []string{"AAAAAAAA\n", "BBBBBBBB\n", "CCCCCCCC\n"} {
+		if _, err := w.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, want := range map[string]string{path: "CCCCCCCC\n", path + ".1": "BBBBBBBB\n", path + ".2": "AAAAAAAA\n"} {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != want {
+			t.Errorf("%s = %q, want %q", p, data, want)
+		}
+	}
+}
+
+// A failed rotation leaves the writer closed with an error, not panicking on
+// a nil file.
+func TestWriterFailedRotateReturnsError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.log")
+	w, err := New(path, 10, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if _, err := w.Write([]byte("0123456789")); err != nil {
+		t.Fatal(err)
+	}
+	// Make the reopen fail: replace the directory's write permission so the
+	// fresh log file cannot be created after the rename.
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0700) })
+	if _, err := w.Write([]byte("more")); err == nil {
+		t.Fatal("Write succeeded although rotation could not reopen the file")
+	}
+	if _, err := w.Write([]byte("again")); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Fatalf("Write after failed rotate err = %v, want closed error", err)
+	}
+}
