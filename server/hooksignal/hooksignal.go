@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func readAPIKey(keyFile string) (string, error) {
@@ -41,9 +42,10 @@ func Run(event, sessionID string, port int, keyFile string, stdin io.Reader) err
 	return RunWithOutput(event, sessionID, port, keyFile, stdin, io.Discard)
 }
 
-// RunWithOutput is Run, but forwards a hookSpecificOutput response from the
-// server (e.g. UserPromptSubmit additionalContext labeling a harness
-// interrupt) to stdout so Claude Code injects it. A bare {} writes nothing.
+// RunWithOutput is Run, but for the user_prompt_submit event forwards the
+// server's UserPromptSubmit additionalContext (labeling a harness interrupt)
+// to stdout so Claude Code injects it. Every other event, and any other
+// response shape, writes nothing.
 func RunWithOutput(event, sessionID string, port int, keyFile string, stdin io.Reader, stdout io.Writer) error {
 	apiKey, err := readAPIKey(keyFile)
 	if err != nil {
@@ -95,14 +97,52 @@ func RunWithOutput(event, sessionID string, port int, keyFile string, stdin io.R
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("server returned %d", resp.StatusCode)
 	}
-	var out struct {
-		HookSpecificOutput json.RawMessage `json:"hookSpecificOutput"`
+	if event != "user_prompt_submit" {
+		return nil
 	}
-	if json.Unmarshal(respBody, &out) == nil && len(out.HookSpecificOutput) > 0 && string(out.HookSpecificOutput) != "null" {
-		_, err = stdout.Write(respBody)
+	return writeUserPromptSubmitContext(respBody, stdout)
+}
+
+// maxAdditionalContext caps the forwarded additionalContext so a misbehaving
+// responder on the hook port cannot flood the model's context.
+const maxAdditionalContext = 4096
+
+type userPromptSubmitOutput struct {
+	HookSpecificOutput struct {
+		HookEventName     string `json:"hookEventName"`
+		AdditionalContext string `json:"additionalContext"`
+	} `json:"hookSpecificOutput"`
+}
+
+// writeUserPromptSubmitContext forwards only a well-formed UserPromptSubmit
+// additionalContext, re-marshaled to exactly {hookSpecificOutput:
+// {hookEventName, additionalContext}}: whatever answers on the hook port can
+// never pass decisions, permission fields or other top-level keys to Claude
+// Code through this path. Anything else writes nothing.
+func writeUserPromptSubmitContext(respBody []byte, stdout io.Writer) error {
+	var in userPromptSubmitOutput
+	if json.Unmarshal(respBody, &in) != nil {
+		return nil
+	}
+	ctx := in.HookSpecificOutput.AdditionalContext
+	if in.HookSpecificOutput.HookEventName != "UserPromptSubmit" || ctx == "" {
+		return nil
+	}
+	if len(ctx) > maxAdditionalContext {
+		ctx = ctx[:maxAdditionalContext]
+		for len(ctx) > 0 && !utf8.ValidString(ctx) { // don't split a rune
+			ctx = ctx[:len(ctx)-1]
+		}
+	}
+	var out userPromptSubmitOutput
+	out.HookSpecificOutput.HookEventName = "UserPromptSubmit"
+	out.HookSpecificOutput.AdditionalContext = ctx
+	b, err := json.Marshal(out)
+	if err != nil {
 		return err
 	}
-	return nil
+	_, err = stdout.Write(b)
+	return err
 }
 
 // RunPermissionRequest handles the PermissionRequest hook: it forwards the
