@@ -66,8 +66,7 @@ func WireReaper(mgr *managed.Manager, store *db.Store) {
 	// removes the session, resume deletes every message row), so those
 	// causes survive only in the server log.
 	mgr.SetShutdownCallback(func(sessionID, reason string, shutdownErr error) {
-		switch reason {
-		case managed.ShutdownReasonClear, managed.ShutdownReasonDelete, managed.ShutdownReasonResume:
+		if managed.ReasonEndsConversation(reason) {
 			return
 		}
 		if _, err := store.CreateMessage(sessionID, "system", shutdownNoticeText(sessionID, reason, shutdownErr), 0); err != nil {

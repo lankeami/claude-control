@@ -458,6 +458,10 @@ func (s *Server) handleResumeSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("failed to resume session: %v", err), http.StatusInternalServerError)
 		return
 	}
+	// The session now points at a different CLI conversation. Drop any
+	// pending harness note about the old one (e.g. an idle reap's /exit);
+	// the teardown above only runs when a process is alive (#422).
+	s.manager.DropHarnessNotes(sessionID)
 
 	// Re-fetch updated session
 	updated, err := s.store.GetSessionByID(sessionID)

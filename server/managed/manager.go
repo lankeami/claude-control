@@ -292,6 +292,18 @@ const (
 	ShutdownReasonServer = "server shutdown"
 )
 
+// ReasonEndsConversation reports whether a shutdown with reason ends the
+// session's CLI conversation: clear and delete erase it, and resume points
+// the session at a different one. Nothing recorded about the old
+// conversation (harness notes, durable shutdown rows) should outlive it.
+func ReasonEndsConversation(reason string) bool {
+	switch reason {
+	case ShutdownReasonClear, ShutdownReasonDelete, ShutdownReasonResume:
+		return true
+	}
+	return false
+}
+
 // SetShutdownCallback installs a callback invoked after every Teardown or
 // ShutdownAll of a running process, with the session ID, cause and the
 // shutdown error (nil on success).
@@ -515,9 +527,15 @@ func (m *Manager) SpawnShell(sessionID string, opts ShellOpts) (*Process, error)
 func (m *Manager) TeardownWithReason(sessionID string, timeout time.Duration, reason string) (err error) {
 	// Teardown ends the session's conversation (kill, clear, resume,
 	// delete): drop any pending harness cause so it never labels a later
-	// prompt or lingers in the map.
+	// prompt or lingers in the map. A pending shutdown note (e.g. from an
+	// idle reap) is dropped too when the reason ends the conversation, even
+	// with no process running; kill keeps the conversation, and its own
+	// shutdown below records a fresh note.
 	m.mu.Lock()
 	delete(m.harnessInterrupts, sessionID)
+	if ReasonEndsConversation(reason) {
+		delete(m.harnessShutdowns, sessionID)
+	}
 	m.mu.Unlock()
 	stopped := false
 	defer func() {

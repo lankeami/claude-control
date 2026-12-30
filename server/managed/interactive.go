@@ -1099,15 +1099,29 @@ func (m *Manager) ConsumeHarnessInterrupt(sessionID string) (HarnessCause, bool)
 // recordHarnessShutdown leaves a note that the controller typed /exit into
 // the session's CLI for reason, so the next prompt of the resumed
 // conversation can tell the model the /exit was not the user's (issue #413).
-// Delete and clear end the conversation, so they leave no note.
+// Reasons that end the conversation (clear, delete, resume) leave no note:
+// the next prompt belongs to a conversation that never saw this /exit.
+// A server shutdown leaves none either: notes live only in memory, so it
+// would be lost with the exiting process. Known gap: after a restart the
+// resumed conversation's controller-typed /exit stays unlabeled.
 func (m *Manager) recordHarnessShutdown(sessionID, reason string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if reason == ShutdownReasonDelete || reason == ShutdownReasonClear {
+	if ReasonEndsConversation(reason) || reason == ShutdownReasonServer {
 		delete(m.harnessShutdowns, sessionID)
 		return
 	}
 	m.harnessShutdowns[sessionID] = reason
+}
+
+// DropHarnessNotes clears the session's pending harness interrupt cause and
+// shutdown note. Callers use it when the session moves to a different
+// conversation without a teardown (e.g. resume with no process running).
+func (m *Manager) DropHarnessNotes(sessionID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.harnessInterrupts, sessionID)
+	delete(m.harnessShutdowns, sessionID)
 }
 
 // ConsumeHarnessShutdown returns and clears the reason of the session's
