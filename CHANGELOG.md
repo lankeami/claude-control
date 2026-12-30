@@ -2,6 +2,7 @@
 
 ## 2026-12-30
 
+- [3c4d518](https://github.com/lankeami/claude-control/commit/3c4d518a00ed5ad1e19cdaddce8b33a49dcd805f) Add failing TestHarnessInterruptEvent for harness_interrupt persistence and SSE (#410) (red)
 - [97114a5](https://github.com/lankeami/claude-control/commit/97114a5979f3f789c792a80e8ec891fda16b93a5) Add reap-then-resume regression test for interactive sessions (#390)
   TestReapedSessionResumesOnNextMessage drives a real managed.Manager with a fake interactive CLI under a PTY: run a turn, force ReapIdle, send another message, and assert the CLI respawns with --resume <claude_session_id> and streams the reply over the broadcaster.
 - [d1c3cf1](https://github.com/lankeami/claude-control/commit/d1c3cf1e0a6c3c9908e735b6e84fb12e7374ac01) Reset activity_state and broadcast reap event when a session is reaped (#390)
