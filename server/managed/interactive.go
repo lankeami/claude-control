@@ -1321,8 +1321,10 @@ func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveP
 		log.Printf("session %s: /exit write failed, no harness shutdown note recorded: %v", sessionID, writeErr)
 	}
 
+	exitedOnItsOwn := false
 	select {
 	case <-proc.Done:
+		exitedOnItsOwn = true
 	case <-time.After(timeout):
 		proc.Cmd.Process.Kill()
 		<-proc.Done
@@ -1331,8 +1333,13 @@ func (m *Manager) shutdownInteractiveLocked(sessionID string, proc *InteractiveP
 	// can still fire a UserPromptSubmit hook for the /exit, and the hook
 	// handler does not tell processes apart, so a note recorded earlier could
 	// be consumed by the process it describes instead of the next one.
-	if writeErr == nil {
+	// A process killed at the timeout never acted on /exit and may never
+	// have recorded it, so the note could point at an earlier /exit the user
+	// really ran: record none then (review round 3, #422).
+	if writeErr == nil && exitedOnItsOwn {
 		m.recordHarnessShutdown(sessionID, reason)
+	} else if writeErr == nil {
+		log.Printf("session %s: process killed after /exit timeout, no harness shutdown note recorded", sessionID)
 	}
 	return nil
 }
