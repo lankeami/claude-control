@@ -266,3 +266,101 @@ func TestWebMessageDuringQuestionDeliveryNeverInterleavesKeys(t *testing.T) {
 		t.Errorf("delivery status = %d (%q), want 200: the answer should complete before the message", res.code, res.body)
 	}
 }
+
+// startPermissionLongPoll runs handlePermissionRequest like the hook-signal
+// relay does and waits until its request is pending. The returned channel
+// receives the hook's response.
+func (e *questionTestEnv) startPermissionLongPoll(t *testing.T) (*PendingPermission, <-chan *httptest.ResponseRecorder) {
+	t.Helper()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		req := httptest.NewRequest("POST", "/api/sessions/"+e.id+"/permission-request", strings.NewReader(`{"tool_name":"Bash","description":"run ls","input":{"command":"ls"}}`))
+		req.SetPathValue("id", e.id)
+		rec := httptest.NewRecorder()
+		e.s.handlePermissionRequest(rec, req)
+		done <- rec
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if p := e.s.permissions.Get(e.id); p != nil {
+			return p, done
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("permission request never became pending")
+	return nil, nil
+}
+
+func (e *questionTestEnv) harnessCauses(t *testing.T) []string {
+	t.Helper()
+	msgs, err := e.s.store.ListMessages(e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var causes []string
+	for _, m := range msgs {
+		if m.Role != "harness_interrupt" {
+			continue
+		}
+		var c map[string]string
+		_ = json.Unmarshal([]byte(m.Content), &c)
+		causes = append(causes, c["cause"])
+	}
+	return causes
+}
+
+// TestWebMessageDuringRelayedPermissionEndsLongPoll: dismissing a relayed
+// permission dialog must also answer the hook's waiting long-poll, promptly
+// and as a harness deny labeled message_dismissed_prompt. Left orphaned it
+// would time out minutes later with a spurious permission_timeout notice
+// (#420 review round 1).
+func TestWebMessageDuringRelayedPermissionEndsLongPoll(t *testing.T) {
+	orig := permissionTimeout
+	permissionTimeout = 3 * time.Second
+	t.Cleanup(func() { permissionTimeout = orig })
+	e := newInteractiveSendEnv(t, "waiting", true)
+	_, done := e.startPermissionLongPoll(t)
+
+	e.send(t, "never mind, do this instead")
+
+	var rec *httptest.ResponseRecorder
+	select {
+	case rec = <-done:
+	case <-time.After(time.Second):
+		t.Fatal("permission long-poll still waiting after the dialog was dismissed")
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("hook response %q: %v", rec.Body.String(), err)
+	}
+	if body["decision"] != "deny" || body["source"] != "harness" || body["reason"] != string(dismissedPromptCause) {
+		t.Errorf("hook response = %v, want harness deny with reason %s", body, dismissedPromptCause)
+	}
+	if got := e.harnessCauses(t); len(got) != 1 || got[0] != string(dismissedPromptCause) {
+		t.Errorf("harness_interrupt causes = %v, want only [%s]", got, dismissedPromptCause)
+	}
+	if e.s.permissions.Get(e.id) != nil {
+		t.Error("permission still pending after dismissal")
+	}
+}
+
+// TestPermissionLongPollTimeoutKeepsNewerRequest: a stale long-poll that
+// times out must not clear a newer pending request for the same session.
+func TestPermissionLongPollTimeoutKeepsNewerRequest(t *testing.T) {
+	orig := permissionTimeout
+	permissionTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { permissionTimeout = orig })
+	e := newInteractiveSendEnv(t, "waiting", true)
+	_, done := e.startPermissionLongPoll(t)
+	newer := &PendingPermission{ToolName: "Edit", ResponseCh: make(chan string, 1), CreatedAt: time.Now()}
+	e.s.permissions.Set(e.id, newer)
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stale long-poll did not time out")
+	}
+	if got := e.s.permissions.Get(e.id); got != newer {
+		t.Errorf("pending permission = %v, want the newer request kept", got)
+	}
+}
