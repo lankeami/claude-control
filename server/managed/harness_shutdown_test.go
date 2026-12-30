@@ -1,6 +1,7 @@
 package managed
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -226,5 +227,27 @@ func TestServerAndDirectShutdownNotes(t *testing.T) {
 	}
 	if r, ok := m.ConsumeHarnessShutdown("s-direct"); !ok || r != shutdownReasonUnspecified {
 		t.Fatalf("direct shutdown note = (%q, %v), want (%q, true)", r, ok, shutdownReasonUnspecified)
+	}
+}
+
+// Review (#422): when the /exit write fails (the process is already exiting,
+// e.g. the user typed /exit in the TUI), the controller never typed /exit, so
+// no harness note may claim the conversation's last /exit.
+func TestFailedExitWriteRecordsNoShutdownNote(t *testing.T) {
+	m := newTestManager("cat")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	w.Close() // every write now fails
+	done := make(chan struct{})
+	close(done)
+	proc := &InteractiveProc{PTY: w, Done: done}
+	if err := m.shutdownInteractiveLocked("s-failed-write", proc, time.Second, ShutdownReasonIdleReap); err != nil {
+		t.Fatal(err)
+	}
+	if reason, ok := m.ConsumeHarnessShutdown("s-failed-write"); ok {
+		t.Fatalf("failed /exit write recorded a %q shutdown note", reason)
 	}
 }
