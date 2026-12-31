@@ -61,8 +61,15 @@ type Server struct {
 	questionKeyLocks sync.Map
 }
 
+// onNewServer, when set (tests only), receives each Server NewRouter builds,
+// so a test can wait on its internal turn state instead of sleeping.
+var onNewServer func(*Server)
+
 func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath string, shutdownFunc func(), serverID string, taskTrigger TaskTrigger, instanceName string) http.Handler {
 	s := &Server{store: store, manager: mgr, envPath: envPath, instanceName: instanceName, permissions: NewPermissionManager(), pendingQuestions: NewPendingQuestionManager(), shutdownFunc: shutdownFunc, serverID: serverID, taskTrigger: taskTrigger}
+	if onNewServer != nil {
+		onNewServer(s)
+	}
 
 	// Initialize workflow engine with callbacks wired to the server
 	s.workflowEngine = managed.NewWorkflowEngine(

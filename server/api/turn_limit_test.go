@@ -42,6 +42,39 @@ func waitUntil(t *testing.T, d time.Duration, what string, cond func() bool) {
 // count the UI shows (session turn_count + turn_count events) must be the
 // same count that triggers the limit, the ESC must wait for the 50th tool's
 // result instead of rejecting the tool mid-run, and auto-continue must follow.
+// setupInteractiveTestServerS is setupInteractiveTestServer that also returns
+// the Server, so a test can wait on its turn state instead of sleeping.
+func setupInteractiveTestServerS(t *testing.T) (*httptest.Server, *db.Store, *MockManager, *Server) {
+	t.Helper()
+	var srv *Server
+	onNewServer = func(s *Server) { srv = s }
+	defer func() { onNewServer = nil }()
+	ts, store, mock := setupInteractiveTestServer(t)
+	return ts, store, mock, srv
+}
+
+// waitTurnClosed waits until the session's current turn state is closed (the
+// turn loop returned, or a CLI-internal turn ended).
+func waitTurnClosed(t *testing.T, s *Server, sessionID string) {
+	t.Helper()
+	waitUntil(t, 2*time.Second, "turn closed", func() bool {
+		v, ok := s.interactiveTurns.Load(sessionID)
+		return ok && v.(*interactiveTurnState).isClosed()
+	})
+}
+
+// neverWithin fails if cond becomes true within d.
+func neverWithin(t *testing.T, d time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if cond() {
+			t.Fatalf("unexpected: %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestInteractiveFiftyToolRoundsInOnePrompt(t *testing.T) {
 	old := escStopFallback
 	escStopFallback = 200 * time.Millisecond
@@ -144,7 +177,7 @@ func TestInteractiveCLIInternalTurnLimitAutoContinues(t *testing.T) {
 	internalTurnGrace = 0
 	defer func() { internalTurnGrace = oldGrace }()
 
-	ts, store, mock := setupInteractiveTestServer(t)
+	ts, store, mock, srv := setupInteractiveTestServerS(t)
 	sess, err := store.CreateManagedSession("/tmp/int-internal-turn", `["Bash"]`, 2, 5.0, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -165,8 +198,8 @@ func TestInteractiveCLIInternalTurnLimitAutoContinues(t *testing.T) {
 	mock.EmitTranscriptLine(sess.ID, assistantTranscriptLineWithID("ctl-1", "started it", 1, 1))
 	mock.SignalStop(sess.ID)
 	waitForDone(t, ch)
-	// "done" is sent just before the turn loop returns; let it close the turn.
-	time.Sleep(100 * time.Millisecond)
+	// "done" is sent just before the turn loop returns and closes the turn.
+	waitTurnClosed(t, srv, sess.ID)
 
 	// CLI-internal turn (task notification). Its first round must not be
 	// added to the finished controller turn's count.
@@ -338,8 +371,18 @@ func TestTurnLimitRoundSplitAcrossEntries(t *testing.T) {
 // finished turn: they must not start a phantom CLI-internal turn that
 // overwrites the UI's turn count or trips the limit.
 func TestLateTranscriptLinesAfterStopStartNoInternalTurn(t *testing.T) {
-	ts, store, mock := setupInteractiveTestServer(t)
-	sess, err := store.CreateManagedSession("/tmp/int-late-lines", `["Bash"]`, 3, 5.0, 0)
+	t.Run("default grace", func(t *testing.T) { testLateTranscriptLines(t, internalTurnGrace) })
+	// With no grace window only the counted-message-ID guard keeps a late
+	// block of ctl-2 out of a new internal turn.
+	t.Run("grace 0", func(t *testing.T) { testLateTranscriptLines(t, 0) })
+}
+
+func testLateTranscriptLines(t *testing.T, grace time.Duration) {
+	old := internalTurnGrace
+	internalTurnGrace = grace
+	defer func() { internalTurnGrace = old }()
+	ts, store, mock, srv := setupInteractiveTestServerS(t)
+	sess, err := store.CreateManagedSession("/tmp/int-late-lines-"+strings.ReplaceAll(t.Name(), "/", "-"), `["Bash"]`, 3, 5.0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,8 +401,7 @@ func TestLateTranscriptLinesAfterStopStartNoInternalTurn(t *testing.T) {
 	mock.EmitTranscriptLine(sess.ID, roundEntryLine("ctl-2", "end_turn", textBlock("two")))
 	mock.SignalStop(sess.ID)
 	waitForDone(t, ch)
-	// "done" is sent just before the turn loop returns; let it close the turn.
-	time.Sleep(100 * time.Millisecond)
+	waitTurnClosed(t, srv, sess.ID)
 
 	// Late lines from the finished turn.
 	mock.EmitTranscriptLine(sess.ID, roundEntryLine("ctl-2", "end_turn", textBlock("two, second block")))
@@ -386,6 +428,7 @@ type internalTurnEnv struct {
 	ts        *httptest.Server
 	st        *db.Store
 	mock      *MockManager
+	srv       *Server
 	id        string
 	events    <-chan string
 	mu        sync.Mutex
@@ -398,12 +441,12 @@ func newInternalTurnEnv(t *testing.T, maxTurns int) *internalTurnEnv {
 	escStopFallback, internalTurnGrace = 10*time.Second, 0
 	t.Cleanup(func() { escStopFallback, internalTurnGrace = oldFallback, oldGrace })
 
-	ts, store, mock := setupInteractiveTestServer(t)
+	ts, store, mock, srv := setupInteractiveTestServerS(t)
 	sess, err := store.CreateManagedSession("/tmp/int-internal-"+strings.ReplaceAll(t.Name(), "/", "-"), `["Bash"]`, maxTurns, 5.0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &internalTurnEnv{t: t, ts: ts, st: store, mock: mock, id: sess.ID}
+	e := &internalTurnEnv{t: t, ts: ts, st: store, mock: mock, srv: srv, id: sess.ID}
 	b := mock.GetBroadcaster(sess.ID)
 	raw := b.Subscribe()
 	t.Cleanup(func() { b.Unsubscribe(raw) })
@@ -451,8 +494,8 @@ func (e *internalTurnEnv) controllerTurn(prompt, msgID string) {
 	e.mock.EmitTranscriptLine(e.id, roundEntryLine(msgID, "end_turn", textBlock("ok")))
 	e.mock.SignalStop(e.id)
 	waitForDone(e.t, e.events)
-	// "done" is sent just before the turn loop returns; let it close the turn.
-	time.Sleep(100 * time.Millisecond)
+	// "done" is sent just before the turn loop returns and closes the turn.
+	waitTurnClosed(e.t, e.srv, e.id)
 }
 
 func (e *internalTurnEnv) stopHook() {
@@ -542,6 +585,132 @@ func TestInternalTurnLimitEdges(t *testing.T) {
 			t.Fatalf("auto_continuing counts = %v, want none", got)
 		}
 	})
+	// A Stop button press after the internal turn's turn-limit ESC was sent
+	// must win: the Stop hook that follows ends the turn with no continuation.
+	t.Run("stop button after the limit", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+		if c := e.mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit]", c)
+		}
+		pressStopButton(t, e.ts, e.id)
+		e.stopHook()
+		waitTurnClosed(t, e.srv, e.id)
+		neverWithin(t, 300*time.Millisecond, "continuation after the Stop button", func() bool { return len(e.mock.SentPromptsCopy()) > 1 })
+		if got := e.continuations(); len(got) != 0 {
+			t.Fatalf("auto_continuing counts = %v, want none", got)
+		}
+	})
+	// Killing the session while a CLI-internal turn's continuation waits for
+	// the turn to end must not start a new claude process for it.
+	t.Run("kill while the continuation waits", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		escStopFallback = 200 * time.Millisecond // no Stop hook will come
+		e.mock.OnTeardown = func(id string, _ time.Duration) error {
+			e.mock.SetInteractiveRunning(id, false)
+			return nil
+		}
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+		if c := e.mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit]", c)
+		}
+		killSession(t, e.ts, e.id)
+		neverWithin(t, 600*time.Millisecond, "continuation after kill", func() bool {
+			return len(e.mock.SentPromptsCopy()) > 1 || e.mock.IsInteractiveRunning(e.id)
+		})
+	})
+}
+
+// killSession presses the web UI's Kill button.
+func killSession(t *testing.T, ts *httptest.Server, sessionID string) {
+	t.Helper()
+	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sessionID+"/kill", nil)
+	req.Header.Set("Authorization", "Bearer test-api-key")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("kill status = %d", resp.StatusCode)
+	}
+}
+
+// TestCancelTurnLimitFor: a stop someone asked for overrides a turn-limit ESC
+// that was already sent, so no auto-continue follows; an automatic cause does
+// not, and the turn limit's own ESC never cancels itself.
+func TestCancelTurnLimitFor(t *testing.T) {
+	cases := []struct {
+		name        string
+		before      string
+		cause       managed.HarnessCause
+		want        string
+		wantPending bool
+	}{
+		{"stop button after the turn-limit ESC", "max_turns", managed.CauseStopButton, "stop_button", false},
+		{"workflow cancel after the turn-limit ESC", "max_turns", managed.CauseWorkflowCancel, "workflow_cancel", false},
+		{"workflow timeout keeps the turn limit", "max_turns", managed.CauseWorkflowTimeout, "max_turns", false},
+		{"first harness interrupt is recorded", "", managed.CauseWorkflowTimeout, "workflow_timeout", false},
+		{"turn limit never cancels itself", "", managed.CauseTurnLimit, "", true},
+		{"permission timeout keeps a held limit", "", managed.CausePermissionTimeout, "", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := &Server{}
+			turn := newInteractiveTurnState()
+			turn.interruptedFor = c.before
+			turn.limitPending = true
+			s.interactiveTurns.Store("s1", turn)
+			s.cancelTurnLimitFor("s1", c.cause)
+			_, _, _, got := turn.snapshot()
+			if got != c.want {
+				t.Fatalf("interruptedFor = %q, want %q", got, c.want)
+			}
+			turn.mu.Lock()
+			pending := turn.limitPending
+			turn.mu.Unlock()
+			if pending != c.wantPending {
+				t.Fatalf("limitPending = %v, want %v", pending, c.wantPending)
+			}
+		})
+	}
+}
+
+// TestTurnLimitStopAfterESCSent: the user presses Stop after the controller
+// turn's turn-limit ESC already went out. The turn must end without an
+// auto-continue over the user's stop.
+func TestTurnLimitStopAfterESCSent(t *testing.T) {
+	old := escStopFallback
+	escStopFallback = 200 * time.Millisecond
+	defer func() { escStopFallback = old }()
+	ts, store, mock, srv := setupInteractiveTestServerS(t)
+	sess, err := store.CreateManagedSession("/tmp/int-stop-after-esc", `["Bash"]`, 1, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+	resp, err := sendMessage(ts, sess.ID, "do the work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	mock.EmitTranscriptLine(sess.ID, roundEntryLine("msg-1", "end_turn", textBlock("Done.")))
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+		t.Fatalf("causes = %v, want [turn_limit]", c)
+	}
+	pressStopButton(t, ts, sess.ID)
+	mock.SignalStop(sess.ID)
+	waitForDone(t, ch)
+	waitTurnClosed(t, srv, sess.ID)
+	neverWithin(t, 300*time.Millisecond, "auto-continue after Stop", func() bool { return len(mock.SentPromptsCopy()) > 1 })
 }
 
 // TestInternalTurnContinuationCap: max_continuations bounds internal-turn
