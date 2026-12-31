@@ -1265,9 +1265,10 @@ func TestTerminalStopReason(t *testing.T) {
 func TestInternalTurnStopBeforeItsLines(t *testing.T) {
 	e := newInternalTurnEnv(t, 2)
 	e.controllerTurn("start", "ctl-1")
-	// A wide window, so the hook round trip and both lines below land inside
-	// it even on a loaded or -race runner. Restored by newInternalTurnEnv.
-	internalTurnGrace = time.Second
+	// Wide enough that the hook round trip and both lines below land inside
+	// it even on a loaded or -race runner, short enough to keep the two
+	// waits below cheap. Restored by newInternalTurnEnv.
+	internalTurnGrace = 300 * time.Millisecond
 	// Let the controller turn's window lapse: what follows is not its late lines.
 	time.Sleep(internalTurnGrace + 100*time.Millisecond)
 
