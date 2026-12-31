@@ -1107,6 +1107,14 @@ func (s *Server) publishTurnCount(sessionID string, n int, broadcaster *managed.
 // internalTurnGrace is how long after a turn ends its transcript lines may
 // still arrive: the tailer polls the file, so a turn's last entries can be
 // read after its Stop hook. Overridden in tests.
+//
+// Known undercount: a round with a new message ID read inside the window is
+// taken as a late line of the finished turn, so a CLI-internal turn that
+// starts within it (a task notification right after the Stop hook) loses
+// those first rounds from its count and from turn_count, and its max_turns
+// stop lands that many rounds late. The tailer cannot tell the two apart; a
+// late stop of a round or so is preferred over charging a finished turn's
+// lagging lines to a new internal turn.
 var internalTurnGrace = time.Second
 
 // transcriptTurn returns the turn state an assistant entry with message ID
