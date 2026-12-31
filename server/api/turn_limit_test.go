@@ -421,6 +421,13 @@ func testLateTranscriptLines(t *testing.T, grace time.Duration) {
 		t.Fatalf("turn_count = %d after a late block of ctl-2, want 2 (it started a phantom CLI-internal turn)", got.TurnCount)
 	}
 	mock.EmitTranscriptLine(sess.ID, roundEntryLine("ctl-3", "end_turn", textBlock("read late")))
+	// Inside the grace window a round with a new message ID also belongs to
+	// the finished turn. A phantom internal turn would publish turn_count 1.
+	if grace > 0 {
+		if got, err := store.GetSession(sess.ID); err != nil || got.TurnCount != 2 {
+			t.Fatalf("turn_count = %d (err %v) after late round ctl-3, want 2 (it started a phantom CLI-internal turn)", got.TurnCount, err)
+		}
+	}
 	mock.EmitTranscriptLine(sess.ID, roundEntryLine("ctl-4", "end_turn", textBlock("read late too")))
 	if n := mock.InterruptInteractiveCount(); n != 0 {
 		t.Fatalf("late lines caused %d interrupts", n)
@@ -948,5 +955,44 @@ func TestInternalTurnContinuationCap(t *testing.T) {
 		if got := e.continuations(); len(got) != 1 || got[0] != 1 {
 			t.Fatalf("auto_continuing counts = %v, want [1]", got)
 		}
+	})
+}
+
+// TestTeardownAfterTurnLimitESCSent: a controller turn whose turn-limit ESC
+// already went out is killed before its Stop hook. The turn loop must not
+// auto-continue, which would spawn a new claude process.
+func TestTeardownAfterTurnLimitESCSent(t *testing.T) {
+	old := escStopFallback
+	escStopFallback = 200 * time.Millisecond
+	defer func() { escStopFallback = old }()
+	ts, store, mock, srv := setupInteractiveTestServerS(t)
+	mock.OnTeardown = func(id string, _ time.Duration) error {
+		mock.SetInteractiveRunning(id, false)
+		return nil
+	}
+	sess, err := store.CreateManagedSession("/tmp/int-kill-after-esc", `["Bash"]`, 1, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+	resp, err := sendMessage(ts, sess.ID, "do the work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	mock.EmitTranscriptLine(sess.ID, roundEntryLine("msg-1", "end_turn", textBlock("Done.")))
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+		t.Fatalf("causes = %v, want [turn_limit]", c)
+	}
+	killSession(t, ts, sess.ID)
+	mock.SignalStop(sess.ID)
+	waitForDone(t, ch)
+	waitTurnClosed(t, srv, sess.ID)
+	neverWithin(t, 400*time.Millisecond, "auto-continue after kill", func() bool {
+		return len(mock.SentPromptsCopy()) > 1 || mock.IsInteractiveRunning(sess.ID)
 	})
 }
