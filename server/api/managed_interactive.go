@@ -142,13 +142,15 @@ type interactiveTurnState struct {
 	// limitToolsSeen: a tool_use of the held round has been seen (the
 	// round's text block can arrive before its tool_use entries).
 	// limitGen numbers each hold, so the turnLimitHoldMax timer of a hold
-	// that already ended never fires; limitSince is when it started.
+	// that already ended never fires; limitSince is when it started, and
+	// limitTimer is that timer (stopped when the turn closes).
 	limitPending   bool
 	pendingToolIDs map[string]bool
 	limitMsgID     string
 	limitToolsSeen bool
 	limitGen       int
 	limitSince     time.Time
+	limitTimer     *time.Timer
 	// closed: the controller turn loop that owned this state has returned.
 	// Transcript activity after that belongs to a turn started inside the
 	// CLI (e.g. a task notification), which gets its own fresh state.
@@ -177,7 +179,10 @@ func newInteractiveTurnState() *interactiveTurnState {
 	return &interactiveTurnState{questionCh: make(chan struct{}, 1), unknownCmdCh: make(chan struct{}, 1), promptFailedCh: make(chan struct{}, 1)}
 }
 
-// close marks the turn finished. Idempotent.
+// close marks the turn finished. Idempotent. A turn-limit ESC still held
+// for the turn is dropped and its turnLimitHoldMax timer stopped: once the
+// turn ended, that ESC (and the auto-continue it arms) would land on
+// whatever turn runs by then.
 func (t *interactiveTurnState) close() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -186,6 +191,12 @@ func (t *interactiveTurnState) close() {
 	}
 	t.closed = true
 	t.closedAt = time.Now()
+	t.limitPending = false
+	t.pendingToolIDs = nil
+	if t.limitTimer != nil {
+		t.limitTimer.Stop()
+		t.limitTimer = nil
+	}
 	if t.endedCh != nil {
 		close(t.endedCh)
 	}
@@ -694,10 +705,13 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 					}
 					cur.limitGen++
 					cur.limitSince = time.Now()
-					gen, held, holdMax := cur.limitGen, cur, turnLimitHoldMax
-					time.AfterFunc(holdMax, func() {
-						if since, ok := held.expireLimitHold(gen); ok {
-							log.Printf("session %s: turn-limit ESC held %s for tools %v that never returned, interrupting anyway", sessionID, time.Since(since).Round(time.Second), held.pendingToolsSnapshot())
+					gen, held := cur.limitGen, cur
+					if cur.limitTimer != nil {
+						cur.limitTimer.Stop()
+					}
+					cur.limitTimer = time.AfterFunc(turnLimitHoldMax, func() {
+						if since, ids, ok := held.expireLimitHold(gen); ok {
+							log.Printf("session %s: turn-limit ESC held %s for tools %v that never returned, interrupting anyway", sessionID, time.Since(since).Round(time.Second), ids)
 							s.interruptForTurnLimit(sessionID, held, maxTurns)
 						}
 					})

@@ -152,31 +152,25 @@ func terminalStopReason(r string) bool {
 // Overridden in tests.
 var turnLimitHoldMax = 11 * time.Minute
 
-// expireLimitHold ends hold gen when it is still pending and the turn has not
-// been interrupted otherwise. It returns when the hold started, and true when
-// the ESC should be sent now.
-func (t *interactiveTurnState) expireLimitHold(gen int) (time.Time, bool) {
+// expireLimitHold ends hold gen when it is still pending, the turn is still
+// open and it has not been interrupted otherwise. It returns when the hold
+// started and the tool ids it was still waiting for (for the log line), and
+// true when the ESC should be sent now.
+func (t *interactiveTurnState) expireLimitHold(gen int) (time.Time, []string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !t.limitPending || t.limitGen != gen || t.interruptedFor != "" {
-		return time.Time{}, false
+	if t.closed || !t.limitPending || t.limitGen != gen || t.interruptedFor != "" {
+		return time.Time{}, nil, false
 	}
-	t.limitPending = false
-	t.interruptedFor = interruptedTurnLimit
-	return t.limitSince, true
-}
-
-// pendingToolsSnapshot lists the tool ids a held turn-limit ESC was waiting
-// for (kept after expireLimitHold, for its log line).
-func (t *interactiveTurnState) pendingToolsSnapshot() []string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	ids := make([]string, 0, len(t.pendingToolIDs))
 	for id := range t.pendingToolIDs {
 		ids = append(ids, id)
 	}
+	t.limitPending = false
 	t.pendingToolIDs = nil
-	return ids
+	t.limitTimer = nil
+	t.interruptedFor = interruptedTurnLimit
+	return t.limitSince, ids, true
 }
 
 // resolvePendingTools records tool results while a turn-limit ESC is held.
