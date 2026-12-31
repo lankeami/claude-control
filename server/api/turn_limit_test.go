@@ -1409,3 +1409,49 @@ func TestTurnCountNeverExceedsMaxTurns(t *testing.T) {
 		t.Fatalf("turn_count = %d, want 1 (max_turns)", sess.TurnCount)
 	}
 }
+
+// TestTranscriptTurnSwapRace: another goroutine replaces the finished turn
+// between transcriptTurn reading it and swapping in a fresh internal turn.
+// transcriptTurn must count against the state now in the slot, not install
+// its own over it.
+func TestTranscriptTurnSwapRace(t *testing.T) {
+	_, _, _, srv := setupInteractiveTestServerS(t)
+	finished := newInteractiveTurnState()
+	finished.closed = true
+	finished.closedAt = time.Now().Add(-time.Hour)
+	srv.interactiveTurns.Store("s1", finished)
+	other := newInteractiveTurnState()
+	srv.transcriptTurnHooks.beforeSwap = func() { srv.interactiveTurns.Store("s1", other) }
+
+	if got := srv.transcriptTurn("s1", "m-1"); got != other {
+		t.Fatalf("transcriptTurn returned %p, want the state that won the slot (%p)", got, other)
+	}
+	if v, _ := srv.interactiveTurns.Load("s1"); v != other {
+		t.Fatal("transcriptTurn overwrote the state that won the slot")
+	}
+}
+
+// TestInternalTurnContinuationSessionGone: the session disappears after the
+// continuation claimed the slot. Nothing is sent, and the claimed state is
+// left in the slot as a finished turn carrying the chain's count.
+func TestInternalTurnContinuationSessionGone(t *testing.T) {
+	e := newInternalTurnEnv(t, 2)
+	e.srv.continueHooks.afterClaim = func() {
+		if err := e.st.DeleteSession(e.id); err != nil {
+			t.Error(err)
+		}
+	}
+	e.controllerTurn("start", "ctl-1")
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+	v, _ := e.srv.interactiveTurns.Load(e.id)
+	internal := v.(*interactiveTurnState)
+	e.stopHook()
+	waitUntil(t, 2*time.Second, "claimed state closed", func() bool {
+		v, ok := e.srv.interactiveTurns.Load(e.id)
+		return ok && v != internal && v.(*interactiveTurnState).isClosed()
+	})
+	neverWithin(t, 300*time.Millisecond, "continuation for a deleted session", func() bool {
+		return len(e.mock.SentPromptsCopy()) > 1 || len(e.continuations()) > 0
+	})
+}
