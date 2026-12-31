@@ -59,9 +59,33 @@ type Server struct {
 	// questionKeyLocks maps sessionID -> *sync.Mutex serializing the
 	// AskUserQuestion keystroke sequence per session.
 	questionKeyLocks sync.Map
+	// turnStartLocks maps sessionID -> *sync.Mutex serializing turn
+	// registration and start, so a web prompt and an internal-turn
+	// continuation never interleave between registering a turn and starting it.
+	turnStartLocks sync.Map
+	// continueHooks are test seams in continueAfterInternalTurnLimit, nil
+	// outside tests: afterClaim runs right after the continuation claims the
+	// turn slot, beforeStart right before it starts the continuation turn.
+	continueHooks struct {
+		afterClaim  func()
+		beforeStart func()
+	}
+	// transcriptTurnHooks is a test seam in transcriptTurn, nil outside
+	// tests: beforeSwap runs right before it swaps a fresh internal turn
+	// into the slot.
+	transcriptTurnHooks struct {
+		beforeSwap func()
+	}
 }
 
 func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath string, shutdownFunc func(), serverID string, taskTrigger TaskTrigger, instanceName string) http.Handler {
+	_, h := newRouter(store, apiKey, mgr, envPath, shutdownFunc, serverID, taskTrigger, instanceName)
+	return h
+}
+
+// newRouter is NewRouter that also returns the Server, so a test can wait on
+// its internal turn state instead of sleeping.
+func newRouter(store *db.Store, apiKey string, mgr SessionManager, envPath string, shutdownFunc func(), serverID string, taskTrigger TaskTrigger, instanceName string) (*Server, http.Handler) {
 	s := &Server{store: store, manager: mgr, envPath: envPath, instanceName: instanceName, permissions: NewPermissionManager(), pendingQuestions: NewPendingQuestionManager(), shutdownFunc: shutdownFunc, serverID: serverID, taskTrigger: taskTrigger}
 
 	// Initialize workflow engine with callbacks wired to the server
@@ -271,7 +295,7 @@ func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath strin
 	// Static files — no auth required
 	root.Handle("/", web.Handler())
 
-	return RecoveryMiddleware(root)
+	return s, RecoveryMiddleware(root)
 }
 
 // RecoveryMiddleware catches panics in HTTP handlers, logs the stack trace,

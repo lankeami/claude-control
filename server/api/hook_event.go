@@ -60,6 +60,7 @@ func (s *Server) handleHookEvent(w http.ResponseWriter, r *http.Request) {
 		// Stop hooks cannot carry additionalContext, so a pending harness
 		// interrupt cause is left for the next UserPromptSubmit.
 		s.manager.SignalStop(sessionID)
+		s.endCLIInternalTurn(sessionID)
 	case "user_prompt_submit":
 		// Label a pending controller-originated interrupt for the model so
 		// the CLI's "user does not want to proceed" text is not read as a

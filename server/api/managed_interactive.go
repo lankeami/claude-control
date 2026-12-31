@@ -109,18 +109,99 @@ type interactiveTurnState struct {
 	assistantCount int
 	inputTokens    int
 	outputTokens   int
-	interruptedFor string // "" | "max_turns" | "budget"
-	promptEchoed   bool   // the typed prompt appeared in the transcript
-	questionCh      chan struct{}
-	unknownCmd      string // slash command the CLI rejected ("Unknown command: ...")
-	unknownCmdCh    chan struct{}
-	promptFailedCh  chan struct{}
-	slashCmd       bool   // prompt starts with "/" — enables local command fallback
+	// interruptedFor records why the turn was interrupted: "" (not
+	// interrupted), interruptedTurnLimit (the turn-limit ESC, which arms
+	// the auto-continue), any other harness cause that interrupted the turn
+	// (it overrides a held limit, and a user-initiated stop overrides a
+	// limit ESC already sent), or interruptedTeardownPrefix+reason once
+	// kill, clear, resume or delete tore the process down. Only
+	// interruptedTurnLimit lets the turn auto-continue; any interrupt also
+	// arms escStopFallback.
+	interruptedFor string
+	// compactFirst: run the compact_every_n_continues check before the
+	// turn's first prompt. Set on a CLI-internal turn's continuation, which
+	// is started directly instead of by the turn loop's auto-continue step.
+	compactFirst   bool
+	promptEchoed   bool // the typed prompt appeared in the transcript
+	questionCh     chan struct{}
+	unknownCmd     string // slash command the CLI rejected ("Unknown command: ...")
+	unknownCmdCh   chan struct{}
+	promptFailedCh chan struct{}
+	slashCmd       bool // prompt starts with "/" — enables local command fallback
 	// seenMsgIDs tracks assistant message IDs already counted this turn.
 	// Native transcripts split one API response into multiple JSONL entries
 	// (one per content block) that share a message ID and repeat the same
 	// usage stats — counting each entry doubles turn counts and token sums.
 	seenMsgIDs map[string]bool
+	// limitPending: the round limit was reached on a round that runs
+	// tools. The ESC is held until every tool_use in pendingToolIDs has its
+	// tool_result, so a running Bash command is never rejected mid-run.
+	// limitMsgID is the held round's message ID: its later content-block
+	// entries add tool ids, and a new message ID (the next model request,
+	// which only starts once every tool returned) releases the ESC.
+	// limitToolsSeen: a tool_use of the held round has been seen (the
+	// round's text block can arrive before its tool_use entries).
+	// limitGen numbers each hold, so the turnLimitHoldMax timer of a hold
+	// that already ended never fires; limitSince is when it started, and
+	// limitTimer is that timer (stopped by clearHoldLocked whenever the
+	// hold ends).
+	limitPending   bool
+	pendingToolIDs map[string]bool
+	limitMsgID     string
+	limitToolsSeen bool
+	limitGen       int
+	limitSince     time.Time
+	limitTimer     *time.Timer
+	// closed: the controller turn loop that owned this state has returned.
+	// Transcript activity after that belongs to a turn started inside the
+	// CLI (e.g. a task notification), which gets its own fresh state.
+	closed   bool
+	closedAt time.Time
+	// internal marks a turn the CLI started on its own; endedCh is closed
+	// when its Stop hook arrives.
+	internal bool
+	endedCh  chan struct{}
+	// continuationBase seeds the turn loop's auto-continue counter: 0 for a
+	// real prompt, the chain's count so far for a continuation or a
+	// CLI-internal turn. continuations is the count used once the turn is
+	// over; a CLI-internal turn that follows inherits it, so internal-turn
+	// chains share one max_continuations budget until a real prompt.
+	continuationBase int
+	continuations    int
+}
+
+func (t *interactiveTurnState) setContinuations(n int) {
+	t.mu.Lock()
+	t.continuations = n
+	t.mu.Unlock()
+}
+
+func newInteractiveTurnState() *interactiveTurnState {
+	return &interactiveTurnState{questionCh: make(chan struct{}, 1), unknownCmdCh: make(chan struct{}, 1), promptFailedCh: make(chan struct{}, 1)}
+}
+
+// close marks the turn finished. Idempotent. A turn-limit ESC still held
+// for the turn is dropped and its turnLimitHoldMax timer stopped: once the
+// turn ended, that ESC (and the auto-continue it arms) would land on
+// whatever turn runs by then.
+func (t *interactiveTurnState) close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
+	t.closed = true
+	t.closedAt = time.Now()
+	t.clearHoldLocked()
+	if t.endedCh != nil {
+		close(t.endedCh)
+	}
+}
+
+func (t *interactiveTurnState) isClosed() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.closed
 }
 
 func (t *interactiveTurnState) reset() {
@@ -130,6 +211,9 @@ func (t *interactiveTurnState) reset() {
 	t.inputTokens = 0
 	t.outputTokens = 0
 	t.interruptedFor = ""
+	t.clearHoldLocked()
+	t.limitMsgID = ""
+	t.limitToolsSeen = false
 	t.promptEchoed = false
 	t.seenMsgIDs = make(map[string]bool)
 	t.unknownCmd = ""
@@ -195,7 +279,11 @@ type interactiveTranscriptEntry struct {
 	Message     struct {
 		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
-		Usage   struct {
+		// StopReason is the round's final stop_reason, usually repeated on
+		// every content-block entry of the round ("tool_use" when tools
+		// follow); it can be null on a streamed block before the last one.
+		StopReason string `json:"stop_reason"`
+		Usage      struct {
 			InputTokens  int `json:"input_tokens"`
 			OutputTokens int `json:"output_tokens"`
 		} `json:"usage"`
@@ -390,13 +478,45 @@ func (s *Server) handleSendMessageInteractive(w http.ResponseWriter, sess *db.Se
 // interactive Claude Code process. It mirrors the print-mode flow but derives
 // turn boundaries from Stop hooks and message content from the transcript.
 func (s *Server) sendMessageInteractive(sess *db.Session, message string, imagePaths []string) {
+	s.sendMessageInteractiveFrom(sess, message, imagePaths, 0)
+}
+
+// sendMessageInteractiveFrom is sendMessageInteractive with the auto-continue
+// counter starting at continuationBase.
+func (s *Server) sendMessageInteractiveFrom(sess *db.Session, message string, imagePaths []string, continuationBase int) {
 	sessionID := sess.ID
-	broadcaster := s.manager.GetBroadcaster(sessionID)
 	// Register this message's turn state so the long-lived transcript
 	// callback (registered at spawn, possibly by an earlier message's
 	// goroutine) feeds counters into the current turn.
-	turn := &interactiveTurnState{questionCh: make(chan struct{}, 1), unknownCmdCh: make(chan struct{}, 1), promptFailedCh: make(chan struct{}, 1)}
-	s.interactiveTurns.Store(sessionID, turn)
+	turn := newInteractiveTurnState()
+	turn.continuationBase = continuationBase
+	turn.continuations = continuationBase
+	mu := s.turnStartLock(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	// The replaced turn is over: close it, which also drops a turn-limit ESC
+	// it still held and stops that hold's timer. A controller turn's loop
+	// would close it on its way out, but a CLI-internal turn has no loop, so
+	// without this its hold would fire into this new turn.
+	if prev, loaded := s.interactiveTurns.Swap(sessionID, turn); loaded {
+		prev.(*interactiveTurnState).close()
+	}
+	s.startInteractiveTurn(sess, message, imagePaths, turn)
+}
+
+// turnStartLock returns the per-session mutex held while a turn is
+// registered in s.interactiveTurns and started (startInteractiveTurn returns
+// once its goroutine is spawned).
+func (s *Server) turnStartLock(sessionID string) *sync.Mutex {
+	v, _ := s.turnStartLocks.LoadOrStore(sessionID, &sync.Mutex{})
+	return v.(*sync.Mutex)
+}
+
+// startInteractiveTurn runs one turn whose state is already registered in
+// s.interactiveTurns.
+func (s *Server) startInteractiveTurn(sess *db.Session, message string, imagePaths []string, turn *interactiveTurnState) {
+	sessionID := sess.ID
+	broadcaster := s.manager.GetBroadcaster(sessionID)
 
 	// Cancel any previous turn goroutine for this session.
 	supersedeCh := make(chan struct{})
@@ -480,6 +600,9 @@ func (s *Server) retryAfterSessionIDConflict(sess *db.Session, prompt string, tu
 func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *interactiveTurnState, broadcaster *managed.Broadcaster, attempt int, supersedeCh <-chan struct{}) {
 	sessionID := sess.ID
 	maxTurns := sess.MaxTurns
+	// Once this loop returns, later transcript activity is a turn the CLI
+	// started itself and must get its own round count (#415).
+	defer turn.close()
 	log.Printf("session %s: runInteractiveTurns starting, prompt=%q", sessionID, prompt[:min(len(prompt), 60)])
 
 	// onTranscriptLine runs on the tailer goroutine for the process
@@ -518,11 +641,11 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			extractSessionFiles(line, sessionID, s.store)
 			s.detectWorktreeToolUse(line, sessionID)
 
-			v, ok := s.interactiveTurns.Load(sessionID)
-			if !ok {
+			cur := s.transcriptTurn(sessionID, entry.Message.ID)
+			if cur == nil {
 				return
 			}
-			cur := v.(*interactiveTurnState)
+			toolIDs := extractToolUseIDs(line)
 
 			cur.mu.Lock()
 			if cur.seenMsgIDs == nil {
@@ -544,21 +667,83 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 				}
 			}
 			count := cur.assistantCount
-			alreadyInterrupted := cur.interruptedFor != ""
-			if maxTurns > 0 && count >= maxTurns && !alreadyInterrupted {
-				cur.interruptedFor = "max_turns"
+			shouldInterrupt := false
+			if cur.limitPending {
+				if firstEntry && entry.Message.ID != cur.limitMsgID {
+					// The next model request started, so every tool of the
+					// held round has returned even if a result was missed.
+					if len(cur.pendingToolIDs) > 0 {
+						log.Printf("session %s: turn-limit round %s ended with unmatched tool results %v, interrupting", sessionID, cur.limitMsgID, cur.pendingToolIDs)
+					}
+					cur.clearHoldLocked()
+					cur.interruptedFor = interruptedTurnLimit
+					shouldInterrupt = true
+				} else {
+					// More content blocks of the round that hit the limit.
+					for _, id := range toolIDs {
+						cur.pendingToolIDs[id] = true
+						cur.limitToolsSeen = true
+					}
+				}
+			} else if maxTurns > 0 && count >= maxTurns && cur.interruptedFor == "" {
+				if len(toolIDs) == 0 && terminalStopReason(entry.Message.StopReason) {
+					cur.interruptedFor = interruptedTurnLimit
+					shouldInterrupt = true
+				} else {
+					// Tools are about to run (this entry or a later block
+					// of the same round), or the round may still call one
+					// (stop_reason tool_use, or null on a streamed block):
+					// hold the ESC until their results arrive instead of
+					// rejecting them mid-run. A round that turns out to be
+					// text-only ends the turn through the Stop hook anyway.
+					cur.limitPending = true
+					cur.limitMsgID = entry.Message.ID
+					cur.limitToolsSeen = len(toolIDs) > 0
+					cur.pendingToolIDs = make(map[string]bool, len(toolIDs))
+					for _, id := range toolIDs {
+						cur.pendingToolIDs[id] = true
+					}
+					cur.limitGen++
+					cur.limitSince = time.Now()
+					gen, held := cur.limitGen, cur
+					if cur.limitTimer != nil {
+						cur.limitTimer.Stop()
+					}
+					cur.limitTimer = time.AfterFunc(turnLimitHoldMax, func() {
+						if since, ids, ok := held.expireLimitHold(gen); ok {
+							log.Printf("session %s: turn-limit ESC held %s for tools %v that never returned, interrupting anyway", sessionID, time.Since(since).Round(time.Second), ids)
+							s.interruptForTurnLimit(sessionID, held, maxTurns)
+						}
+					})
+				}
 			}
-			shouldInterrupt := cur.interruptedFor == "max_turns" && !alreadyInterrupted
 			cur.mu.Unlock()
 
+			if firstEntry {
+				// A held limit released by the next model round has
+				// already counted that round: the UI still shows
+				// "Turns max/max", the count that triggered the limit.
+				shown := count
+				if maxTurns > 0 && shown > maxTurns {
+					shown = maxTurns
+				}
+				s.publishTurnCount(sessionID, shown, broadcaster)
+			}
 			if shouldInterrupt {
-				log.Printf("session %s: hit max turns (%d), interrupting", sessionID, maxTurns)
-				_ = s.interruptInteractiveWithCause(sessionID, managed.CauseTurnLimit)
+				s.interruptForTurnLimit(sessionID, cur, maxTurns)
 			}
 		case "user":
 			if !hasOnlyTextContent(entry.Message.Content) {
 				broadcaster.Send(line)
 				s.processWorktreeResults(entry.Message.Content, sessionID, broadcaster)
+				// Release a held turn-limit ESC once the limit round's tools
+				// have returned.
+				if v, ok := s.interactiveTurns.Load(sessionID); ok {
+					cur := v.(*interactiveTurnState)
+					if cur.resolvePendingTools(toolResultIDs(entry.Message.Content)) {
+						s.interruptForTurnLimit(sessionID, cur, maxTurns)
+					}
+				}
 				// A tool_result for the pending question means it was answered
 				// outside the web UI (TUI/terminal) — clear the card and let
 				// the turn loop resume via the WaitForClear channel.
@@ -636,11 +821,53 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 	}
 
 	stopCh := s.manager.StopEvents(sessionID)
-	continuationCount := 0
+	continuationCount := turn.continuationBase
 	currentPrompt := prompt
+
+	// compactIfDue runs /compact before a continuation when
+	// compact_every_n_continues says this continuation is due. It returns
+	// true when the turn must end (superseded, or the process exited).
+	compactIfDue := func() bool {
+		if sess.CompactEveryNContinues <= 0 || continuationCount <= 0 || continuationCount%sess.CompactEveryNContinues != 0 {
+			return false
+		}
+		for drained := false; !drained; {
+			select {
+			case <-stopCh: // a stale Stop must not end the compact wait
+			default:
+				drained = true
+			}
+		}
+		broadcaster.Send(fmt.Sprintf(`{"type":"compacting","continuation_count":%d}`, continuationCount))
+		_, _ = s.store.CreateMessage(sessionID, "system", "Running /compact to reduce context size...", 0)
+		if err := s.manager.SendPrompt(sessionID, "/compact"); err != nil {
+			_, _ = s.store.CreateMessage(sessionID, "system", fmt.Sprintf("Compact failed: %v, continuing without it.", err), 0)
+		} else {
+			select {
+			case <-supersedeCh:
+				log.Printf("session %s: superseded during compact wait, exiting silently", sessionID)
+				return true
+			case <-stopCh:
+				_, _ = s.store.CreateMessage(sessionID, "system", "Compact complete.", 0)
+			case <-proc.Done:
+				_ = s.store.UpdateActivityState(sessionID, "idle")
+				broadcaster.Send(fmt.Sprintf(`{"type":"done","exit_code":%d}`, proc.ExitCode))
+				return true
+			case <-time.After(compactTimeout):
+				_, _ = s.store.CreateMessage(sessionID, "system", "Compact timed out, continuing.", 0)
+			}
+		}
+		broadcaster.Send(fmt.Sprintf(`{"type":"compact_complete","continuation_count":%d}`, continuationCount))
+		return false
+	}
+	if turn.compactFirst && compactIfDue() {
+		return
+	}
 
 	for {
 		turn.reset()
+		// Every prompt (and each continuation) gets a fresh round budget.
+		s.publishTurnCount(sessionID, 0, broadcaster)
 		turn.slashCmd = strings.HasPrefix(currentPrompt, "/")
 		// Drain stale stop signals from previous turns
 		for {
@@ -799,7 +1026,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 
 		// Synthesize the result event print mode used to emit.
 		subtype := "success"
-		if interrupted == "max_turns" {
+		if interrupted == interruptedTurnLimit {
 			subtype = "error_max_turns"
 		}
 		cost := calcCost(sess.Model, in, out)
@@ -823,11 +1050,6 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 				"data": map[string]any{"input": cumIn, "output": cumOut, "cost": fmt.Sprintf("$%.2f", totalCost)},
 			})
 			broadcaster.Send(string(modEvt))
-		}
-
-		if newCount, err := s.store.IncrementTurnCount(sessionID); err == nil {
-			turnMsg, _ := json.Marshal(map[string]any{"type": "turn_count", "turn_count": newCount})
-			broadcaster.Send(string(turnMsg))
 		}
 
 		if procDied {
@@ -862,64 +1084,72 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			}
 		}
 
-		if interrupted != "max_turns" {
+		if interrupted != interruptedTurnLimit {
 			// Claude finished naturally — wait for the next user message.
 			s.finishInteractiveTurn(sessionID, broadcaster)
 			return
 		}
 
 		// --- Auto-continue (same rules as print mode) ---
-		if continuationCount == 0 && sess.MaxContinuations <= 0 {
-			s.finishInteractiveTurn(sessionID, broadcaster)
-			return
-		}
-		if continuationCount > 0 && count < 2 {
-			log.Printf("session %s not making progress (%d events), stopping auto-continue", sessionID, count)
-			_, _ = s.store.CreateMessage(sessionID, "system", "Auto-continue stopped: not making progress", 0)
-			broadcaster.Send(fmt.Sprintf(`{"type":"auto_continue_exhausted","continuation_count":%d,"reason":"no_progress"}`, continuationCount))
-			s.finishInteractiveTurn(sessionID, broadcaster)
-			return
-		}
-		continuationCount++
-		if continuationCount > sess.MaxContinuations {
-			log.Printf("session %s exhausted auto-continues (%d/%d)", sessionID, continuationCount, sess.MaxContinuations)
-			broadcaster.Send(fmt.Sprintf(`{"type":"auto_continue_exhausted","continuation_count":%d}`, continuationCount))
-			_, _ = s.store.CreateMessage(sessionID, "system",
-				fmt.Sprintf("Auto-continue limit reached (%d/%d)", continuationCount, sess.MaxContinuations), 0)
+		next, ok := s.nextAutoContinue(sessionID, sess, broadcaster, continuationCount, count)
+		continuationCount = next
+		turn.setContinuations(continuationCount)
+		if !ok {
 			s.finishInteractiveTurn(sessionID, broadcaster)
 			return
 		}
 
-		broadcaster.Send(fmt.Sprintf(`{"type":"auto_continuing","continuation_count":%d,"max_continuations":%d}`,
-			continuationCount, sess.MaxContinuations))
-		_, _ = s.store.CreateMessage(sessionID, "system",
-			fmt.Sprintf("Auto-continuing (%d/%d)...", continuationCount, sess.MaxContinuations), 0)
-
-		if sess.CompactEveryNContinues > 0 && continuationCount%sess.CompactEveryNContinues == 0 {
-			broadcaster.Send(fmt.Sprintf(`{"type":"compacting","continuation_count":%d}`, continuationCount))
-			_, _ = s.store.CreateMessage(sessionID, "system", "Running /compact to reduce context size...", 0)
-			if err := s.manager.SendPrompt(sessionID, "/compact"); err != nil {
-				_, _ = s.store.CreateMessage(sessionID, "system", fmt.Sprintf("Compact failed: %v, continuing without it.", err), 0)
-			} else {
-				select {
-				case <-supersedeCh:
-					log.Printf("session %s: superseded during compact wait, exiting silently", sessionID)
-					return
-				case <-stopCh:
-					_, _ = s.store.CreateMessage(sessionID, "system", "Compact complete.", 0)
-				case <-proc.Done:
-					_ = s.store.UpdateActivityState(sessionID, "idle")
-					broadcaster.Send(fmt.Sprintf(`{"type":"done","exit_code":%d}`, proc.ExitCode))
-					return
-				case <-time.After(compactTimeout):
-					_, _ = s.store.CreateMessage(sessionID, "system", "Compact timed out, continuing.", 0)
-				}
-			}
-			broadcaster.Send(fmt.Sprintf(`{"type":"compact_complete","continuation_count":%d}`, continuationCount))
+		if compactIfDue() {
+			return
 		}
 
-		currentPrompt = "You were interrupted due to turn limits. Continue where you left off."
+		currentPrompt = turnLimitContinuePrompt
 	}
+}
+
+const turnLimitContinuePrompt = "You were interrupted due to turn limits. Continue where you left off."
+
+// nextAutoContinue applies the auto-continue rules after a turn-limit stop,
+// for the turn loop and for CLI-internal turns alike: used is the chain's
+// continuation count so far and rounds the stopped turn's model rounds. It
+// returns the new count and whether to continue, and announces the decision
+// (auto_continuing, or auto_continue_exhausted with its system message).
+func (s *Server) nextAutoContinue(sessionID string, sess *db.Session, broadcaster *managed.Broadcaster, used, rounds int) (int, bool) {
+	if used == 0 && sess.MaxContinuations <= 0 {
+		return used, false
+	}
+	if used > 0 && rounds < 2 {
+		log.Printf("session %s not making progress (%d events), stopping auto-continue", sessionID, rounds)
+		_, _ = s.store.CreateMessage(sessionID, "system", "Auto-continue stopped: not making progress", 0)
+		broadcaster.Send(fmt.Sprintf(`{"type":"auto_continue_exhausted","continuation_count":%d,"reason":"no_progress"}`, used))
+		return used, false
+	}
+	used++
+	if used > sess.MaxContinuations {
+		log.Printf("session %s exhausted auto-continues (%d/%d)", sessionID, used, sess.MaxContinuations)
+		broadcaster.Send(fmt.Sprintf(`{"type":"auto_continue_exhausted","continuation_count":%d}`, used))
+		_, _ = s.store.CreateMessage(sessionID, "system",
+			fmt.Sprintf("Auto-continue limit reached (%d/%d)", used, sess.MaxContinuations), 0)
+		return used, false
+	}
+	broadcaster.Send(fmt.Sprintf(`{"type":"auto_continuing","continuation_count":%d,"max_continuations":%d}`,
+		used, sess.MaxContinuations))
+	_, _ = s.store.CreateMessage(sessionID, "system",
+		fmt.Sprintf("Auto-continuing (%d/%d)...", used, sess.MaxContinuations), 0)
+	return used, true
+}
+
+// publishTurnCount persists and broadcasts the round count of the turn in
+// flight — the same count that enforces max_turns — so the UI's "Turns
+// N/max" is exactly what triggers the limit (#415). Interactive mode only:
+// print mode's turn_count is a running count across messages (see
+// db.Store.SetTurnCount).
+func (s *Server) publishTurnCount(sessionID string, n int, broadcaster *managed.Broadcaster) {
+	if err := s.store.SetTurnCount(sessionID, n); err != nil {
+		log.Printf("session %s: persisting turn_count %d failed: %v", sessionID, n, err)
+	}
+	evt, _ := json.Marshal(map[string]any{"type": "turn_count", "turn_count": n})
+	broadcaster.Send(string(evt))
 }
 
 // emitNarration broadcasts and persists narration events extracted from an
@@ -1285,11 +1515,22 @@ func (s *Server) labelDismissedToolCall(sessionID string) {
 // running the ESC is still sent, but no harness cause is recorded: there is
 // no rejection to relabel, and a pending "do not retry" cause would be
 // attached to the next, unrelated prompt.
+//
+// The cause is recorded (and a held turn limit dropped) before the ESC, so
+// the rejected tool_result the ESC causes cannot release a held limit; when
+// the ESC fails, both are restored and the turn limit stays in force.
 func (s *Server) harnessInterrupt(sessionID string, cause managed.HarnessCause) error {
+	undo := s.cancelTurnLimitFor(sessionID, cause)
+	var err error
 	if !s.sessionTurnActive(sessionID) {
-		return s.manager.InterruptInteractive(sessionID)
+		err = s.manager.InterruptInteractive(sessionID)
+	} else {
+		err = s.interruptInteractiveWithCause(sessionID, cause)
 	}
-	return s.interruptInteractiveWithCause(sessionID, cause)
+	if err != nil {
+		undo.restore()
+	}
+	return err
 }
 
 // recordHarnessInterruptEvent persists and broadcasts a harness interrupt.

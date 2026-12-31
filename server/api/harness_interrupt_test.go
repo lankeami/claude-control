@@ -140,8 +140,8 @@ func TestHarnessInterruptEvent(t *testing.T) {
 
 // TestOneTurnLimitToolCallLabeledAsHarness reproduces the #410 scenario end to
 // end: a managed session with a 1-turn limit makes a Bash tool call, the
-// controller ESCs it for the turn limit, the CLI writes its standard "user
-// doesn't want to proceed" rejection, and the next UserPromptSubmit (fired by
+// controller ESCs for the turn limit once the tool's result is in (#415), the
+// CLI writes its standard interrupt line, and the next UserPromptSubmit (fired by
 // the auto-continue prompt) must tell the model it was the harness, not the
 // user. The web UI must get a harness_interrupt event, never a user role row.
 func TestOneTurnLimitToolCallLabeledAsHarness(t *testing.T) {
@@ -166,6 +166,14 @@ func TestOneTurnLimitToolCallLabeledAsHarness(t *testing.T) {
 	waitForTranscriptFn(t, mock, sess.ID)
 
 	mock.EmitTranscriptLine(sess.ID, `{"type":"assistant","timestamp":"2026-12-29T00:00:00Z","message":{"id":"msg_1","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"git status"}}],"usage":{"input_tokens":10,"output_tokens":10}}}`)
+	// The turn-limit ESC waits for the running tool to finish (#415), so
+	// it lands on the next model request rather than rejecting the tool.
+	// EmitTranscriptLine runs the transcript callback synchronously, so the
+	// line has been fully processed when this check runs — no sleep needed.
+	if c := mock.InterruptCausesCopy(); len(c) != 0 {
+		t.Fatalf("interrupted while the tool was still running: causes = %v", c)
+	}
+	mock.EmitTranscriptLine(sess.ID, `{"type":"user","timestamp":"2026-12-29T00:00:01Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"On branch main"}]}}`)
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && len(mock.InterruptCausesCopy()) == 0 {
@@ -175,9 +183,8 @@ func TestOneTurnLimitToolCallLabeledAsHarness(t *testing.T) {
 		t.Fatalf("interrupt causes = %v, want [turn_limit]", c)
 	}
 
-	// The CLI's standard rejection + interrupt lines after the ESC.
-	mock.EmitTranscriptLine(sess.ID, `{"type":"user","timestamp":"2026-12-29T00:00:01Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","is_error":true,"content":"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."}]}}`)
-	mock.EmitTranscriptLine(sess.ID, `{"type":"user","timestamp":"2026-12-29T00:00:01Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}`)
+	// The CLI's standard interrupt line after the ESC.
+	mock.EmitTranscriptLine(sess.ID, `{"type":"user","timestamp":"2026-12-29T00:00:02Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}`)
 
 	var sawHarness bool
 	timeout := time.After(3 * time.Second)
@@ -442,4 +449,53 @@ func TestStopButtonDuringPendingToolCallRecordsCause(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestStopButtonToolRejectionLabeledAsHarness keeps the end-to-end check
+// TestOneTurnLimitToolCallLabeledAsHarness used to make before the turn-limit
+// ESC started waiting for running tools (#415): a controller ESC that lands
+// while a Bash tool runs (here the stop button) makes the CLI write its "user
+// doesn't want to proceed" rejection, and the next UserPromptSubmit must tell
+// the model the harness did it, not the user.
+func TestStopButtonToolRejectionLabeledAsHarness(t *testing.T) {
+	old := escStopFallback
+	escStopFallback = 200 * time.Millisecond
+	defer func() { escStopFallback = old }()
+
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/harness-stop-reject", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+
+	resp, err := sendMessage(ts, sess.ID, "run the long build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	mock.EmitTranscriptLine(sess.ID, toolUseTranscriptLine("msg_1", "toolu_1"))
+	pressStopButton(t, ts, sess.ID)
+	mock.EmitTranscriptLine(sess.ID, rejectedToolResultLine("toolu_1"))
+	mock.EmitTranscriptLine(sess.ID, `{"type":"user","timestamp":"2026-12-29T00:00:01Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}`)
+
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseStopButton {
+		t.Fatalf("interrupt causes = %v, want [stop_button]", c)
+	}
+	out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`)
+	if out.HookSpecificOutput == nil {
+		t.Fatal("UserPromptSubmit after the stop-button rejection carried no harness context")
+	}
+	ctx := strings.ToLower(out.HookSpecificOutput.AdditionalContext)
+	for _, want := range []string{"claude-controller harness", "stop_button"} {
+		if !strings.Contains(ctx, want) {
+			t.Errorf("additionalContext missing %q: %s", want, out.HookSpecificOutput.AdditionalContext)
+		}
+	}
+	mock.SignalStop(sess.ID)
+	waitForDone(t, ch)
 }
