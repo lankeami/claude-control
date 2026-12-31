@@ -121,13 +121,13 @@ type interactiveTurnState struct {
 	// compactFirst: run the compact_every_n_continues check before the
 	// turn's first prompt. Set on a CLI-internal turn's continuation, which
 	// is started directly instead of by the turn loop's auto-continue step.
-	compactFirst bool
-	promptEchoed   bool   // the typed prompt appeared in the transcript
-	questionCh      chan struct{}
-	unknownCmd      string // slash command the CLI rejected ("Unknown command: ...")
-	unknownCmdCh    chan struct{}
-	promptFailedCh  chan struct{}
-	slashCmd       bool   // prompt starts with "/" — enables local command fallback
+	compactFirst   bool
+	promptEchoed   bool // the typed prompt appeared in the transcript
+	questionCh     chan struct{}
+	unknownCmd     string // slash command the CLI rejected ("Unknown command: ...")
+	unknownCmdCh   chan struct{}
+	promptFailedCh chan struct{}
+	slashCmd       bool // prompt starts with "/" — enables local command fallback
 	// seenMsgIDs tracks assistant message IDs already counted this turn.
 	// Native transcripts split one API response into multiple JSONL entries
 	// (one per content block) that share a message ID and repeat the same
@@ -141,10 +141,14 @@ type interactiveTurnState struct {
 	// which only starts once every tool returned) releases the ESC.
 	// limitToolsSeen: a tool_use of the held round has been seen (the
 	// round's text block can arrive before its tool_use entries).
+	// limitGen numbers each hold, so the turnLimitHoldMax timer of a hold
+	// that already ended never fires; limitSince is when it started.
 	limitPending   bool
 	pendingToolIDs map[string]bool
 	limitMsgID     string
 	limitToolsSeen bool
+	limitGen       int
+	limitSince     time.Time
 	// closed: the controller turn loop that owned this state has returned.
 	// Transcript activity after that belongs to a turn started inside the
 	// CLI (e.g. a task notification), which gets its own fresh state.
@@ -699,6 +703,15 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 					for _, id := range toolIDs {
 						cur.pendingToolIDs[id] = true
 					}
+					cur.limitGen++
+					cur.limitSince = time.Now()
+					gen, held, holdMax := cur.limitGen, cur, turnLimitHoldMax
+					time.AfterFunc(holdMax, func() {
+						if since, ok := held.expireLimitHold(gen); ok {
+							log.Printf("session %s: turn-limit ESC held %s for tools %v that never returned, interrupting anyway", sessionID, time.Since(since).Round(time.Second), held.pendingToolsSnapshot())
+							s.interruptForTurnLimit(sessionID, held, maxTurns)
+						}
+					})
 				}
 			}
 			cur.mu.Unlock()
@@ -1221,6 +1234,41 @@ func terminalStopReason(r string) bool {
 		return true
 	}
 	return false
+}
+
+// turnLimitHoldMax bounds how long a turn-limit ESC is held for the limit
+// round's tools. A tool that never returns (a hung command, a watcher) must
+// not keep the session running past max_turns: once this passes the ESC is
+// sent anyway and rejects the tool. Longer than the Bash tool's 10-minute
+// maximum timeout, so a tool that ends on its own is never cut short.
+// Overridden in tests.
+var turnLimitHoldMax = 11 * time.Minute
+
+// expireLimitHold ends hold gen when it is still pending and the turn has not
+// been interrupted otherwise. It returns when the hold started, and true when
+// the ESC should be sent now.
+func (t *interactiveTurnState) expireLimitHold(gen int) (time.Time, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.limitPending || t.limitGen != gen || t.interruptedFor != "" {
+		return time.Time{}, false
+	}
+	t.limitPending = false
+	t.interruptedFor = interruptedTurnLimit
+	return t.limitSince, true
+}
+
+// pendingToolsSnapshot lists the tool ids a held turn-limit ESC was waiting
+// for (kept after expireLimitHold, for its log line).
+func (t *interactiveTurnState) pendingToolsSnapshot() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	ids := make([]string, 0, len(t.pendingToolIDs))
+	for id := range t.pendingToolIDs {
+		ids = append(ids, id)
+	}
+	t.pendingToolIDs = nil
+	return ids
 }
 
 // resolvePendingTools records tool results while a turn-limit ESC is held.
