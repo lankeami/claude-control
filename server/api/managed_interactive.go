@@ -136,7 +136,8 @@ type interactiveTurnState struct {
 	// closed: the controller turn loop that owned this state has returned.
 	// Transcript activity after that belongs to a turn started inside the
 	// CLI (e.g. a task notification), which gets its own fresh state.
-	closed bool
+	closed   bool
+	closedAt time.Time
 	// internal marks a turn the CLI started on its own; endedCh is closed
 	// when its Stop hook arrives.
 	internal bool
@@ -158,6 +159,7 @@ func (t *interactiveTurnState) close() {
 		return
 	}
 	t.closed = true
+	t.closedAt = time.Now()
 	if t.endedCh != nil {
 		close(t.endedCh)
 	}
@@ -581,7 +583,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			extractSessionFiles(line, sessionID, s.store)
 			s.detectWorktreeToolUse(line, sessionID)
 
-			cur := s.transcriptTurn(sessionID)
+			cur := s.transcriptTurn(sessionID, entry.Message.ID)
 			if cur == nil {
 				return
 			}
@@ -1032,19 +1034,41 @@ func (s *Server) publishTurnCount(sessionID string, n int, broadcaster *managed.
 	broadcaster.Send(string(evt))
 }
 
-// transcriptTurn returns the turn state assistant activity should count
-// against. When the controller turn that owned the stored state has finished,
-// the activity is a turn the CLI started itself (a task notification, not a
-// controller prompt): it gets a fresh state instead of piling onto the stale
-// count of the previous prompt.
-func (s *Server) transcriptTurn(sessionID string) *interactiveTurnState {
+// internalTurnGrace is how long after a turn ends its transcript lines may
+// still arrive: the tailer polls the file, so a turn's last entries can be
+// read after its Stop hook. Overridden in tests.
+var internalTurnGrace = time.Second
+
+// transcriptTurn returns the turn state an assistant entry with message ID
+// msgID should count against, or nil when it belongs to a finished turn. When
+// the turn that owned the stored state has finished, new activity is a turn
+// the CLI started itself (a task notification, not a controller prompt): it
+// gets a fresh state instead of piling onto the stale count of the previous
+// prompt. Late lines of the finished turn (another block of a round it
+// already counted, or any entry read within internalTurnGrace of its end) do
+// not start one.
+func (s *Server) transcriptTurn(sessionID, msgID string) *interactiveTurnState {
 	v, ok := s.interactiveTurns.Load(sessionID)
 	if !ok {
 		return nil
 	}
 	cur := v.(*interactiveTurnState)
-	if !cur.isClosed() {
+	cur.mu.Lock()
+	if !cur.closed {
+		cur.mu.Unlock()
 		return cur
+	}
+	counted := msgID != "" && cur.seenMsgIDs[msgID]
+	lagging := time.Since(cur.closedAt) < internalTurnGrace
+	if lagging && msgID != "" {
+		if cur.seenMsgIDs == nil {
+			cur.seenMsgIDs = make(map[string]bool)
+		}
+		cur.seenMsgIDs[msgID] = true // later blocks of this round are late too
+	}
+	cur.mu.Unlock()
+	if counted || lagging {
+		return nil
 	}
 	nt := newInteractiveTurnState()
 	nt.internal = true

@@ -138,6 +138,9 @@ func TestInteractiveCLIInternalTurnLimitAutoContinues(t *testing.T) {
 	old := escStopFallback
 	escStopFallback = 200 * time.Millisecond
 	defer func() { escStopFallback = old }()
+	oldGrace := internalTurnGrace
+	internalTurnGrace = 0
+	defer func() { internalTurnGrace = oldGrace }()
 
 	ts, store, mock := setupInteractiveTestServer(t)
 	sess, err := store.CreateManagedSession("/tmp/int-internal-turn", `["Bash"]`, 2, 5.0, 0)
@@ -160,11 +163,12 @@ func TestInteractiveCLIInternalTurnLimitAutoContinues(t *testing.T) {
 	mock.EmitTranscriptLine(sess.ID, assistantTranscriptLineWithID("ctl-1", "started it", 1, 1))
 	mock.SignalStop(sess.ID)
 	waitForDone(t, ch)
+	// "done" is sent just before the turn loop returns; let it close the turn.
+	time.Sleep(100 * time.Millisecond)
 
 	// CLI-internal turn (task notification). Its first round must not be
 	// added to the finished controller turn's count.
 	mock.EmitTranscriptLine(sess.ID, assistantTranscriptLineWithID("int-1", "task finished, checking", 1, 1))
-	time.Sleep(50 * time.Millisecond)
 	if n := mock.InterruptInteractiveCount(); n != 0 {
 		t.Fatalf("CLI-internal turn interrupted after its first round (%d calls): stale count from the previous prompt", n)
 	}
