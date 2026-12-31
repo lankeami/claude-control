@@ -107,10 +107,18 @@ func TestInteractiveFiftyToolRoundsInOnePrompt(t *testing.T) {
 	resp.Body.Close()
 	waitForTranscriptFn(t, mock, sess.ID)
 
+	seenTurnCount := func() int {
+		seenMu.Lock()
+		defer seenMu.Unlock()
+		return maxSeenTurnCount
+	}
 	for i := 1; i <= 49; i++ {
 		tu := fmt.Sprintf("tu-%d", i)
 		mock.EmitTranscriptLine(sess.ID, toolUseTranscriptLine(fmt.Sprintf("msg-%d", i), tu))
 		mock.EmitTranscriptLine(sess.ID, toolResultTranscriptLine(tu))
+		// Pace the rounds on the collector: the broadcaster drops messages
+		// for a subscriber more than 64 behind.
+		waitUntil(t, 2*time.Second, fmt.Sprintf("turn_count event %d", i), func() bool { return seenTurnCount() == i })
 	}
 	if n := mock.InterruptInteractiveCount(); n != 0 {
 		t.Fatalf("interrupted after 49 rounds (%d calls), want no interrupt yet", n)
@@ -132,17 +140,13 @@ func TestInteractiveFiftyToolRoundsInOnePrompt(t *testing.T) {
 	if n := mock.InterruptInteractiveCount(); n != 0 {
 		t.Fatalf("interrupted while the 50th tool was still running (%d calls)", n)
 	}
+	// The UI shows 50/50, the count that triggers the limit (the collector
+	// runs on its own goroutine, so wait for it).
+	waitUntil(t, 2*time.Second, "turn_count event 50", func() bool { return seenTurnCount() == 50 })
 	mock.EmitTranscriptLine(sess.ID, toolResultTranscriptLine("tu-50"))
 	waitUntil(t, 2*time.Second, "turn-limit interrupt", func() bool { return mock.InterruptInteractiveCount() == 1 })
 	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
 		t.Fatalf("harness interrupt causes = %v, want [%s]", c, managed.CauseTurnLimit)
-	}
-
-	seenMu.Lock()
-	seen := maxSeenTurnCount
-	seenMu.Unlock()
-	if seen != 50 {
-		t.Fatalf("max turn_count event = %d, want 50 (the count that triggered the limit)", seen)
 	}
 
 	waitUntil(t, 3*time.Second, "auto-continue prompt", func() bool { return len(mock.SentPromptsCopy()) >= 2 })
@@ -561,6 +565,14 @@ func newInternalTurnEnv(t *testing.T, maxTurns int) *internalTurnEnv {
 
 func (e *internalTurnEnv) store() *db.Store { return e.st }
 
+// waitContinuations waits until the collector goroutine has seen n
+// auto_continuing events, then returns them all.
+func (e *internalTurnEnv) waitContinuations(n int) []int {
+	e.t.Helper()
+	waitUntil(e.t, 2*time.Second, fmt.Sprintf("%d auto_continuing events", n), func() bool { return len(e.continuations()) >= n })
+	return e.continuations()
+}
+
 func (e *internalTurnEnv) continuations() []int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -626,7 +638,7 @@ func TestInternalTurnContinuationsAccumulate(t *testing.T) {
 	e.mock.EmitTranscriptLine(e.id, roundEntryLine("b-2", "end_turn", textBlock("b2")))
 	e.stopHook()
 	e.waitPrompts(3)
-	if got := e.continuations(); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+	if got := e.waitContinuations(2); len(got) != 2 || got[0] != 1 || got[1] != 2 {
 		t.Fatalf("auto_continuing counts = %v, want [1 2]", got)
 	}
 }
@@ -650,7 +662,7 @@ func TestInternalTurnLimitEdges(t *testing.T) {
 		}
 		e.stopHook()
 		e.waitPrompts(2)
-		if got := e.continuations(); len(got) != 1 || got[0] != 1 {
+		if got := e.waitContinuations(1); len(got) != 1 || got[0] != 1 {
 			t.Fatalf("auto_continuing counts = %v, want [1]", got)
 		}
 	})
@@ -936,7 +948,7 @@ func TestInternalTurnNoProgressStopsChain(t *testing.T) {
 	if p := e.mock.SentPromptsCopy(); len(p) != 2 {
 		t.Fatalf("prompts = %v, want only [start, continuation 1]", p)
 	}
-	if got := e.continuations(); len(got) != 1 || got[0] != 1 {
+	if got := e.waitContinuations(1); len(got) != 1 || got[0] != 1 {
 		t.Fatalf("auto_continuing counts = %v, want [1]", got)
 	}
 
@@ -1117,7 +1129,7 @@ func TestInternalTurnContinuationCap(t *testing.T) {
 		if p := e.mock.SentPromptsCopy(); len(p) != 2 {
 			t.Fatalf("prompts = %v, want the chain to stop at max_continuations=1", p)
 		}
-		if got := e.continuations(); len(got) != 1 || got[0] != 1 {
+		if got := e.waitContinuations(1); len(got) != 1 || got[0] != 1 {
 			t.Fatalf("auto_continuing counts = %v, want [1]", got)
 		}
 		// #423 review: the exhausted chain's count must stick. A third
