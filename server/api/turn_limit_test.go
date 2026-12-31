@@ -1,0 +1,177 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jaychinthrajah/claude-controller/server/managed"
+)
+
+// toolUseTranscriptLine is one model round that calls a tool: an assistant
+// entry with a unique message ID carrying a single tool_use block.
+func toolUseTranscriptLine(msgID, toolUseID string) string {
+	return fmt.Sprintf(`{"type":"assistant","timestamp":"2026-06-12T00:00:00Z","message":{"id":%q,"role":"assistant","content":[{"type":"tool_use","id":%q,"name":"Bash","input":{"command":"grep -r foo ."}}],"usage":{"input_tokens":1,"output_tokens":1}}}`, msgID, toolUseID)
+}
+
+// toolResultTranscriptLine is the user entry carrying a tool's result.
+func toolResultTranscriptLine(toolUseID string) string {
+	return fmt.Sprintf(`{"type":"user","timestamp":"2026-06-12T00:00:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":%q,"content":"ok"}]}}`, toolUseID)
+}
+
+func waitUntil(t *testing.T, d time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// TestInteractiveFiftyToolRoundsInOnePrompt reproduces issue #415: one user
+// prompt that takes 50 tool rounds with the default max_turns=50. The turn
+// count the UI shows (session turn_count + turn_count events) must be the
+// same count that triggers the limit, the ESC must wait for the 50th tool's
+// result instead of rejecting the tool mid-run, and auto-continue must follow.
+func TestInteractiveFiftyToolRoundsInOnePrompt(t *testing.T) {
+	old := escStopFallback
+	escStopFallback = 200 * time.Millisecond
+	defer func() { escStopFallback = old }()
+
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-fifty-rounds", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+
+	maxSeenTurnCount := 0
+	var seenMu sync.Mutex
+	go func() {
+		for msg := range ch {
+			var obj map[string]any
+			if json.Unmarshal([]byte(msg), &obj) != nil || obj["type"] != "turn_count" {
+				continue
+			}
+			if n, ok := obj["turn_count"].(float64); ok {
+				seenMu.Lock()
+				if int(n) > maxSeenTurnCount {
+					maxSeenTurnCount = int(n)
+				}
+				seenMu.Unlock()
+			}
+		}
+	}()
+
+	resp, err := sendMessage(ts, sess.ID, "big refactor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	for i := 1; i <= 49; i++ {
+		tu := fmt.Sprintf("tu-%d", i)
+		mock.EmitTranscriptLine(sess.ID, toolUseTranscriptLine(fmt.Sprintf("msg-%d", i), tu))
+		mock.EmitTranscriptLine(sess.ID, toolResultTranscriptLine(tu))
+	}
+	if n := mock.InterruptInteractiveCount(); n != 0 {
+		t.Fatalf("interrupted after 49 rounds (%d calls), want no interrupt yet", n)
+	}
+	// The session's persisted turn_count is what the UI renders as N/50.
+	got, err := store.GetSession(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TurnCount != 49 {
+		t.Fatalf("session turn_count after 49 rounds = %d, want 49 (UI must show the count the limit uses)", got.TurnCount)
+	}
+
+	// 50th round: the tool is running — the ESC must not land until its
+	// result is in, or the grep is rejected mid-run.
+	mock.EmitTranscriptLine(sess.ID, toolUseTranscriptLine("msg-50", "tu-50"))
+	time.Sleep(50 * time.Millisecond)
+	if n := mock.InterruptInteractiveCount(); n != 0 {
+		t.Fatalf("interrupted while the 50th tool was still running (%d calls)", n)
+	}
+	mock.EmitTranscriptLine(sess.ID, toolResultTranscriptLine("tu-50"))
+	waitUntil(t, 2*time.Second, "turn-limit interrupt", func() bool { return mock.InterruptInteractiveCount() == 1 })
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+		t.Fatalf("harness interrupt causes = %v, want [%s]", c, managed.CauseTurnLimit)
+	}
+
+	seenMu.Lock()
+	seen := maxSeenTurnCount
+	seenMu.Unlock()
+	if seen != 50 {
+		t.Fatalf("max turn_count event = %d, want 50 (the count that triggered the limit)", seen)
+	}
+
+	waitUntil(t, 3*time.Second, "auto-continue prompt", func() bool { return len(mock.SentPromptsCopy()) >= 2 })
+	prompts := mock.SentPromptsCopy()
+	if !strings.Contains(prompts[1], "Continue where you left off") {
+		t.Fatalf("prompts = %v", prompts)
+	}
+	// Each continuation gets a fresh round budget, and the UI shows it.
+	waitUntil(t, 2*time.Second, "turn_count reset for continuation", func() bool {
+		s, err := store.GetSession(sess.ID)
+		return err == nil && s.TurnCount == 0
+	})
+}
+
+// TestInteractiveCLIInternalTurnLimitAutoContinues: a turn started inside
+// the CLI (task notification, not a controller prompt) must get its own round
+// count, and a turn-limit stop in it must be followed by auto-continue even
+// though the controller's turn loop has already returned.
+func TestInteractiveCLIInternalTurnLimitAutoContinues(t *testing.T) {
+	old := escStopFallback
+	escStopFallback = 200 * time.Millisecond
+	defer func() { escStopFallback = old }()
+
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-internal-turn", `["Bash"]`, 2, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+
+	resp, err := sendMessage(ts, sess.ID, "start background task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	// Controller turn: one round, then the Stop hook ends it.
+	mock.EmitTranscriptLine(sess.ID, assistantTranscriptLineWithID("ctl-1", "started it", 1, 1))
+	mock.SignalStop(sess.ID)
+	waitForDone(t, ch)
+
+	// CLI-internal turn (task notification). Its first round must not be
+	// added to the finished controller turn's count.
+	mock.EmitTranscriptLine(sess.ID, assistantTranscriptLineWithID("int-1", "task finished, checking", 1, 1))
+	time.Sleep(50 * time.Millisecond)
+	if n := mock.InterruptInteractiveCount(); n != 0 {
+		t.Fatalf("CLI-internal turn interrupted after its first round (%d calls): stale count from the previous prompt", n)
+	}
+	mock.EmitTranscriptLine(sess.ID, assistantTranscriptLineWithID("int-2", "still going", 1, 1))
+	waitUntil(t, 2*time.Second, "turn-limit interrupt in CLI-internal turn", func() bool { return mock.InterruptInteractiveCount() == 1 })
+
+	waitUntil(t, 3*time.Second, "auto-continue after CLI-internal turn limit", func() bool { return len(mock.SentPromptsCopy()) >= 2 })
+	prompts := mock.SentPromptsCopy()
+	if !strings.Contains(prompts[1], "Continue where you left off") {
+		t.Fatalf("prompts = %v", prompts)
+	}
+}
