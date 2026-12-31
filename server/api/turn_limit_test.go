@@ -1247,6 +1247,11 @@ func TestInternalTurnContinuationCompacts(t *testing.T) {
 	if p := e.waitPrompts(2); p[1] != "/compact" {
 		t.Fatalf("prompts = %v, want /compact before the continuation", p)
 	}
+	// The internal turn's own Stop hook already signalled a Stop: that stale
+	// Stop must not end the compact wait, only /compact's own Stop may.
+	neverWithin(t, 200*time.Millisecond, "continuation before /compact finished", func() bool {
+		return len(e.mock.SentPromptsCopy()) > 2
+	})
 	e.mock.SignalStop(e.id) // /compact finished
 	if p := e.waitPrompts(3); !strings.Contains(p[2], "Continue where you left off") {
 		t.Fatalf("prompts = %v, want the continuation after /compact", p)
