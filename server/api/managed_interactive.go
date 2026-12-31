@@ -109,7 +109,7 @@ type interactiveTurnState struct {
 	assistantCount int
 	inputTokens    int
 	outputTokens   int
-	interruptedFor string // "" | "max_turns" | "budget"
+	interruptedFor string // "" | "max_turns" | a harness cause that overrode the limit
 	promptEchoed   bool   // the typed prompt appeared in the transcript
 	questionCh      chan struct{}
 	unknownCmd      string // slash command the CLI rejected ("Unknown command: ...")
@@ -1062,6 +1062,30 @@ func (t *interactiveTurnState) resolvePendingTools(ids []string) bool {
 	return true
 }
 
+// cancelTurnLimitFor makes another controller interrupt win over the turn
+// limit. A held turn-limit ESC is dropped: the ESC being sent now rejects the
+// running tool, and that rejected tool_result must not release the held ESC
+// or start an auto-continue. A stop someone asked for (stop button, workflow
+// cancel) also overrides a turn-limit ESC already sent, so the turn loop never
+// auto-continues over it.
+func (s *Server) cancelTurnLimitFor(sessionID string, cause managed.HarnessCause) {
+	if cause == managed.CauseTurnLimit || cause == managed.CausePermissionTimeout {
+		return
+	}
+	v, ok := s.interactiveTurns.Load(sessionID)
+	if !ok {
+		return
+	}
+	t := v.(*interactiveTurnState)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.limitPending = false
+	t.pendingToolIDs = nil
+	if t.interruptedFor == "" || (t.interruptedFor == "max_turns" && cause.UserInitiated()) {
+		t.interruptedFor = string(cause)
+	}
+}
+
 // interruptForTurnLimit sends the turn-limit ESC. A controller turn's loop
 // then auto-continues; a CLI-internal turn has no loop, so the continuation
 // is started here.
@@ -1084,6 +1108,10 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 	case <-time.After(escStopFallback):
 	}
 	turn.close()
+	// A stop someone asked for replaced the turn-limit interrupt.
+	if _, _, _, interrupted := turn.snapshot(); interrupted != "max_turns" {
+		return
+	}
 	// A controller prompt or a new CLI turn took over — nothing to resume.
 	if v, ok := s.interactiveTurns.Load(sessionID); !ok || v.(*interactiveTurnState) != turn {
 		return
@@ -1512,6 +1540,7 @@ func (s *Server) labelDismissedToolCall(sessionID string) {
 // no rejection to relabel, and a pending "do not retry" cause would be
 // attached to the next, unrelated prompt.
 func (s *Server) harnessInterrupt(sessionID string, cause managed.HarnessCause) error {
+	s.cancelTurnLimitFor(sessionID, cause)
 	if !s.sessionTurnActive(sessionID) {
 		return s.manager.InterruptInteractive(sessionID)
 	}
