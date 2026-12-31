@@ -470,7 +470,6 @@ func (s *Server) sendMessageInteractive(sess *db.Session, message string, imageP
 // counter starting at continuationBase.
 func (s *Server) sendMessageInteractiveFrom(sess *db.Session, message string, imagePaths []string, continuationBase int) {
 	sessionID := sess.ID
-	broadcaster := s.manager.GetBroadcaster(sessionID)
 	// Register this message's turn state so the long-lived transcript
 	// callback (registered at spawn, possibly by an earlier message's
 	// goroutine) feeds counters into the current turn.
@@ -478,6 +477,14 @@ func (s *Server) sendMessageInteractiveFrom(sess *db.Session, message string, im
 	turn.continuationBase = continuationBase
 	turn.continuations = continuationBase
 	s.interactiveTurns.Store(sessionID, turn)
+	s.startInteractiveTurn(sess, message, imagePaths, turn)
+}
+
+// startInteractiveTurn runs one turn whose state is already registered in
+// s.interactiveTurns.
+func (s *Server) startInteractiveTurn(sess *db.Session, message string, imagePaths []string, turn *interactiveTurnState) {
+	sessionID := sess.ID
+	broadcaster := s.manager.GetBroadcaster(sessionID)
 
 	// Cancel any previous turn goroutine for this session.
 	supersedeCh := make(chan struct{})
@@ -1067,7 +1074,9 @@ func (s *Server) nextAutoContinue(sessionID string, sess *db.Session, broadcaste
 // print mode's turn_count is a running count across messages (see
 // db.Store.SetTurnCount).
 func (s *Server) publishTurnCount(sessionID string, n int, broadcaster *managed.Broadcaster) {
-	_ = s.store.SetTurnCount(sessionID, n)
+	if err := s.store.SetTurnCount(sessionID, n); err != nil {
+		log.Printf("session %s: persisting turn_count %d failed: %v", sessionID, n, err)
+	}
 	evt, _ := json.Marshal(map[string]any{"type": "turn_count", "turn_count": n})
 	broadcaster.Send(string(evt))
 }
@@ -1248,18 +1257,27 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 	if _, _, _, interrupted := turn.snapshot(); interrupted != "max_turns" {
 		return
 	}
-	// A controller prompt or a new CLI turn took over — nothing to resume.
-	if v, ok := s.interactiveTurns.Load(sessionID); !ok || v.(*interactiveTurnState) != turn {
+	// Claim the session's turn slot for the continuation in one atomic step.
+	// If a controller prompt or a new CLI turn took over, there is nothing
+	// to resume; and a web prompt that arrives after the claim replaces the
+	// claimed turn, so the final check below backs off instead of
+	// superseding the user's prompt.
+	claimed := newInteractiveTurnState()
+	if !s.interactiveTurns.CompareAndSwap(sessionID, turn, claimed) {
 		return
 	}
+	// Leaves the claimed slot as a finished turn when not continuing.
+	abandon := func() { claimed.close() }
 	sess, err := s.store.GetSession(sessionID)
 	if err != nil || sess == nil {
+		abandon()
 		return
 	}
 	broadcaster := s.manager.GetBroadcaster(sessionID)
 	// The process it interrupted is gone (killed, reaped, crashed): sending
 	// the continuation would spawn a new one nobody asked for.
 	if !s.manager.IsInteractiveRunning(sessionID) {
+		abandon()
 		s.finishInteractiveTurn(sessionID, broadcaster)
 		return
 	}
@@ -1267,11 +1285,20 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 	next, ok := s.nextAutoContinue(sessionID, sess, broadcaster, turn.continuationBase, rounds)
 	turn.setContinuations(next)
 	if !ok {
+		abandon()
 		s.finishInteractiveTurn(sessionID, broadcaster)
 		return
 	}
+	claimed.mu.Lock()
+	claimed.continuationBase = next
+	claimed.continuations = next
+	claimed.mu.Unlock()
+	// A web prompt took the slot after the claim: it wins.
+	if !s.interactiveTurns.CompareAndSwap(sessionID, claimed, claimed) {
+		return
+	}
 	_ = s.store.UpdateActivityState(sessionID, "working")
-	s.sendMessageInteractiveFrom(sess, turnLimitContinuePrompt, nil, next)
+	s.startInteractiveTurn(sess, turnLimitContinuePrompt, nil, claimed)
 }
 
 // extractToolUseIDs returns the ids of tool_use blocks in an assistant entry.
