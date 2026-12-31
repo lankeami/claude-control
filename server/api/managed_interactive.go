@@ -717,7 +717,14 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			cur.mu.Unlock()
 
 			if firstEntry {
-				s.publishTurnCount(sessionID, count, broadcaster)
+				// A held limit released by the next model round has
+				// already counted that round: the UI still shows
+				// "Turns max/max", the count that triggered the limit.
+				shown := count
+				if maxTurns > 0 && shown > maxTurns {
+					shown = maxTurns
+				}
+				s.publishTurnCount(sessionID, shown, broadcaster)
 			}
 			if shouldInterrupt {
 				s.interruptForTurnLimit(sessionID, cur, maxTurns)
