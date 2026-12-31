@@ -110,12 +110,13 @@ type interactiveTurnState struct {
 	inputTokens    int
 	outputTokens   int
 	// interruptedFor records why the turn was interrupted: "" (not
-	// interrupted), "max_turns" (the turn-limit ESC, which arms the
-	// auto-continue), any other harness cause that interrupted the turn
+	// interrupted), interruptedTurnLimit (the turn-limit ESC, which arms
+	// the auto-continue), any other harness cause that interrupted the turn
 	// (it overrides a held limit, and a user-initiated stop overrides a
-	// limit ESC already sent), or "teardown:<reason>" once kill, clear,
-	// resume or delete tore the process down. Only "max_turns" lets the turn
-	// auto-continue; any interrupt also arms escStopFallback.
+	// limit ESC already sent), or interruptedTeardownPrefix+reason once
+	// kill, clear, resume or delete tore the process down. Only
+	// interruptedTurnLimit lets the turn auto-continue; any interrupt also
+	// arms escStopFallback.
 	interruptedFor string
 	promptEchoed   bool   // the typed prompt appeared in the transcript
 	questionCh      chan struct{}
@@ -157,6 +158,17 @@ type interactiveTurnState struct {
 	continuationBase int
 	continuations    int
 }
+
+// interruptedFor values set by the controller itself; any other non-empty
+// value is the managed.HarnessCause that interrupted the turn.
+const (
+	// interruptedTurnLimit: the turn-limit ESC, the only value that lets the
+	// turn auto-continue.
+	interruptedTurnLimit = "max_turns"
+	// interruptedTeardownPrefix + the shutdown reason: kill, clear, resume
+	// or delete tore the process down.
+	interruptedTeardownPrefix = "teardown:"
+)
 
 func (t *interactiveTurnState) setContinuations(n int) {
 	t.mu.Lock()
@@ -656,7 +668,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 					}
 					cur.limitPending = false
 					cur.pendingToolIDs = nil
-					cur.interruptedFor = "max_turns"
+					cur.interruptedFor = interruptedTurnLimit
 					shouldInterrupt = true
 				} else {
 					// More content blocks of the round that hit the limit.
@@ -667,7 +679,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 				}
 			} else if maxTurns > 0 && count >= maxTurns && cur.interruptedFor == "" {
 				if len(toolIDs) == 0 && terminalStopReason(entry.Message.StopReason) {
-					cur.interruptedFor = "max_turns"
+					cur.interruptedFor = interruptedTurnLimit
 					shouldInterrupt = true
 				} else {
 					// Tools are about to run (this entry or a later block
@@ -947,7 +959,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 
 		// Synthesize the result event print mode used to emit.
 		subtype := "success"
-		if interrupted == "max_turns" {
+		if interrupted == interruptedTurnLimit {
 			subtype = "error_max_turns"
 		}
 		cost := calcCost(sess.Model, in, out)
@@ -1005,7 +1017,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			}
 		}
 
-		if interrupted != "max_turns" {
+		if interrupted != interruptedTurnLimit {
 			// Claude finished naturally — wait for the next user message.
 			s.finishInteractiveTurn(sessionID, broadcaster)
 			return
@@ -1181,7 +1193,7 @@ func (t *interactiveTurnState) resolvePendingTools(ids []string) bool {
 	}
 	t.limitPending = false
 	t.pendingToolIDs = nil
-	t.interruptedFor = "max_turns"
+	t.interruptedFor = interruptedTurnLimit
 	return true
 }
 
@@ -1207,7 +1219,7 @@ func (s *Server) cancelTurnLimitFor(sessionID string, cause managed.HarnessCause
 	defer t.mu.Unlock()
 	t.limitPending = false
 	t.pendingToolIDs = nil
-	if t.interruptedFor == "" || (t.interruptedFor == "max_turns" && cause.UserInitiated()) {
+	if t.interruptedFor == "" || (t.interruptedFor == interruptedTurnLimit && cause.UserInitiated()) {
 		t.interruptedFor = string(cause)
 	}
 }
@@ -1235,7 +1247,7 @@ func (s *Server) abandonInteractiveTurn(sessionID, reason string) {
 	t.mu.Lock()
 	t.limitPending = false
 	t.pendingToolIDs = nil
-	t.interruptedFor = "teardown:" + reason
+	t.interruptedFor = interruptedTeardownPrefix + reason
 	t.mu.Unlock()
 	if t.internal {
 		t.close()
@@ -1265,7 +1277,7 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 	}
 	turn.close()
 	// A stop someone asked for replaced the turn-limit interrupt.
-	if _, _, _, interrupted := turn.snapshot(); interrupted != "max_turns" {
+	if _, _, _, interrupted := turn.snapshot(); interrupted != interruptedTurnLimit {
 		return
 	}
 	// Claim the session's turn slot for the continuation in one atomic step.
