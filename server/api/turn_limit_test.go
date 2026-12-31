@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -261,10 +263,7 @@ func TestTurnLimitStopButtonCancelsHeldLimit(t *testing.T) {
 	}
 	mock.SignalStop(sess.ID)
 	waitForDone(t, ch)
-	time.Sleep(300 * time.Millisecond)
-	if p := mock.SentPromptsCopy(); len(p) != 1 {
-		t.Fatalf("prompts = %v, want only the user's prompt (no auto-continue after Stop)", p)
-	}
+	neverWithin(t, 300*time.Millisecond, "auto-continue after Stop", func() bool { return len(mock.SentPromptsCopy()) > 1 })
 }
 
 // roundEntryLine is one content-block entry of a model round as the CLI
@@ -575,20 +574,58 @@ func TestInternalTurnLimitEdges(t *testing.T) {
 			t.Fatalf("auto_continuing counts = %v, want [1]", got)
 		}
 	})
+	// The web prompt replaces the internal turn, so its Stop hook never ends
+	// the internal turn: the continuation wakes on escStopFallback and must
+	// find the takeover, not resume over the user's prompt.
 	t.Run("web prompt takes over", func(t *testing.T) {
 		e := newInternalTurnEnv(t, 2)
+		escStopFallback = 200 * time.Millisecond
 		e.controllerTurn("start", "ctl-1")
 		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
 		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+		v, _ := e.srv.interactiveTurns.Load(e.id)
+		internal := v.(*interactiveTurnState)
+		if !internal.internal {
+			t.Fatal("the limit was not hit in a CLI-internal turn")
+		}
 		resp, err := sendMessage(e.ts, e.id, "new instructions")
 		if err != nil {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
 		e.stopHook()
-		time.Sleep(300 * time.Millisecond)
+		// The continuation closes the internal turn once it wakes; the turn
+		// is still marked max_turns, so only the takeover check stops it.
+		waitUntil(t, 2*time.Second, "continuation woke on the fallback", internal.isClosed)
+		if _, _, _, why := internal.snapshot(); why != "max_turns" {
+			t.Fatalf("internal turn interruptedFor = %q, want max_turns (the takeover guard must decide)", why)
+		}
+		neverWithin(t, 400*time.Millisecond, "continuation over the web prompt", func() bool {
+			return len(e.mock.SentPromptsCopy()) > 2 || len(e.continuations()) > 0
+		})
 		if p := e.mock.SentPromptsCopy(); len(p) != 2 || p[1] != "new instructions" {
 			t.Fatalf("prompts = %v, want [start, new instructions] (no continuation over the web prompt)", p)
+		}
+	})
+	// The reaper or a crash can end the process without teardownSession, so
+	// the internal turn is still marked max_turns: the continuation must see
+	// the process is gone and finish the turn instead of spawning a new one.
+	t.Run("process gone before the continuation", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+		if c := e.mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit]", c)
+		}
+		e.mock.SetInteractiveRunning(e.id, false)
+		e.stopHook()
+		waitForDone(t, e.events)
+		neverWithin(t, 300*time.Millisecond, "continuation after the process died", func() bool {
+			return len(e.mock.SentPromptsCopy()) > 1 || e.mock.IsInteractiveRunning(e.id)
+		})
+		if got, err := e.store().GetSession(e.id); err != nil || got.ActivityState != "waiting" {
+			t.Fatalf("activity state = %v (err %v), want waiting", got, err)
 		}
 		if got := e.continuations(); len(got) != 0 {
 			t.Fatalf("auto_continuing counts = %v, want none", got)
@@ -612,26 +649,176 @@ func TestInternalTurnLimitEdges(t *testing.T) {
 			t.Fatalf("auto_continuing counts = %v, want none", got)
 		}
 	})
-	// Killing the session while a CLI-internal turn's continuation waits for
-	// the turn to end must not start a new claude process for it.
-	t.Run("kill while the continuation waits", func(t *testing.T) {
-		e := newInternalTurnEnv(t, 2)
-		escStopFallback = 200 * time.Millisecond // no Stop hook will come
-		e.mock.OnTeardown = func(id string, _ time.Duration) error {
-			e.mock.SetInteractiveRunning(id, false)
-			return nil
-		}
-		e.controllerTurn("start", "ctl-1")
-		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
-		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
-		if c := e.mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
-			t.Fatalf("causes = %v, want [turn_limit]", c)
-		}
-		killSession(t, e.ts, e.id)
-		neverWithin(t, 600*time.Millisecond, "continuation after kill", func() bool {
-			return len(e.mock.SentPromptsCopy()) > 1 || e.mock.IsInteractiveRunning(e.id)
+	// Killing, clearing, resuming or deleting the session while a
+	// CLI-internal turn's continuation waits for the turn to end must not
+	// start a new claude process for it.
+	for _, op := range []string{"kill", "clear", "resume", "delete"} {
+		t.Run(op+" while the continuation waits", func(t *testing.T) {
+			e := newInternalTurnEnv(t, 2)
+			escStopFallback = 200 * time.Millisecond // no Stop hook will come
+			e.mock.OnTeardown = func(id string, _ time.Duration) error {
+				e.mock.SetInteractiveRunning(id, false)
+				e.mock.SetRunning(id, false)
+				return nil
+			}
+			e.controllerTurn("start", "ctl-1")
+			e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+			e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+			if c := e.mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+				t.Fatalf("causes = %v, want [turn_limit]", c)
+			}
+			teardownOp(t, e, op)
+			if r := e.mock.teardownReasons(); len(r) != 1 {
+				t.Fatalf("teardown reasons = %v, want one teardown from %s", r, op)
+			}
+			neverWithin(t, 600*time.Millisecond, "continuation after "+op, func() bool {
+				return len(e.mock.SentPromptsCopy()) > 1 || e.mock.IsInteractiveRunning(e.id)
+			})
 		})
-	})
+	}
+}
+
+// teardownOp tears the session down through the kill, clear, resume or
+// delete endpoint.
+func teardownOp(t *testing.T, e *internalTurnEnv, op string) {
+	t.Helper()
+	method, path, body := "POST", "/api/sessions/"+e.id+"/"+op, ""
+	switch op {
+	case "kill":
+		killSession(t, e.ts, e.id)
+		return
+	case "delete":
+		method, path = "DELETE", "/api/sessions/"+e.id
+	case "resume":
+		// Resume tears down only a running process, and only for a
+		// conversation listed in the project's sessions index.
+		cfg := t.TempDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+		sess, err := e.store().GetSession(e.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		projDir := filepath.Join(cfg, "projects", claudeProjectDir(sess.CWD))
+		if err := os.MkdirAll(projDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		const target = "11111111-2222-3333-4444-777777777777"
+		index := `{"version":1,"entries":[{"sessionId":"` + target + `","firstPrompt":"hi"}]}`
+		if err := os.WriteFile(filepath.Join(projDir, "sessions-index.json"), []byte(index), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		e.mock.SetRunning(e.id, true)
+		body = `{"session_id":"` + target + `"}`
+	}
+	req, _ := http.NewRequest(method, e.ts.URL+path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer test-api-key")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		t.Fatalf("%s status = %d", op, resp.StatusCode)
+	}
+}
+
+// TestInternalTurnNoProgressStopsChain pins nextAutoContinue's no-progress
+// rule on the CLI-internal path: with max_turns=1 every limit stop has one
+// round, so once the chain has continued, the next internal-turn limit stops
+// as "not making progress" instead of continuing again.
+func TestInternalTurnNoProgressStopsChain(t *testing.T) {
+	e := newInternalTurnEnv(t, 1)
+	if err := e.store().SetMaxContinuations(e.id, 3); err != nil {
+		t.Fatal(err)
+	}
+	// The first prompt ends without a round, so it never hits the limit.
+	resp, err := sendMessage(e.ts, e.id, "start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, e.mock, e.id)
+	e.mock.SignalStop(e.id)
+	waitForDone(t, e.events)
+	waitTurnClosed(t, e.srv, e.id)
+
+	// Internal turn A: continuation 1 (no progress check on the first).
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("a-1", "end_turn", textBlock("a")))
+	e.stopHook()
+	e.waitPrompts(2)
+	// The continuation ends without a round, carrying the count of 1.
+	e.mock.SignalStop(e.id)
+	waitForDone(t, e.events)
+	waitTurnClosed(t, e.srv, e.id)
+
+	// Internal turn B: one round again, so the chain stops.
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("b-1", "end_turn", textBlock("b")))
+	e.stopHook()
+	timeout := time.After(2 * time.Second)
+	for found := false; !found; {
+		select {
+		case msg := <-e.events:
+			var obj map[string]any
+			if json.Unmarshal([]byte(msg), &obj) == nil && obj["type"] == "auto_continue_exhausted" {
+				if obj["reason"] != "no_progress" {
+					t.Fatalf("auto_continue_exhausted = %s, want reason no_progress", msg)
+				}
+				found = true
+			}
+		case <-timeout:
+			t.Fatal("no auto_continue_exhausted event for the second internal-turn limit")
+		}
+	}
+	if p := e.mock.SentPromptsCopy(); len(p) != 2 {
+		t.Fatalf("prompts = %v, want only [start, continuation 1]", p)
+	}
+	if got := e.continuations(); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("auto_continuing counts = %v, want [1]", got)
+	}
+}
+
+// TestTeardownWhileTurnLimitHeld: the session is killed while the limit
+// round's tool still runs and the turn-limit ESC is held. The tool_result
+// that follows must not release the held ESC, and nothing auto-continues.
+func TestTeardownWhileTurnLimitHeld(t *testing.T) {
+	old := escStopFallback
+	escStopFallback = 200 * time.Millisecond
+	defer func() { escStopFallback = old }()
+	ts, store, mock, srv := setupInteractiveTestServerS(t)
+	sess, err := store.CreateManagedSession("/tmp/int-teardown-held", `["Bash"]`, 1, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetMaxContinuations(sess.ID, 3); err != nil {
+		t.Fatal(err)
+	}
+	mock.OnTeardown = func(id string, _ time.Duration) error {
+		mock.SetInteractiveRunning(id, false)
+		return nil
+	}
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+	resp, err := sendMessage(ts, sess.ID, "run the slow build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	mock.EmitTranscriptLine(sess.ID, toolUseTranscriptLine("msg-1", "tu-1")) // limit held on tu-1
+	killSession(t, ts, sess.ID)
+	mock.EmitTranscriptLine(sess.ID, toolResultTranscriptLine("tu-1"))
+	for _, c := range mock.InterruptCausesCopy() {
+		if c == managed.CauseTurnLimit {
+			t.Fatalf("causes = %v: the tool_result released a turn-limit ESC after the kill", mock.InterruptCausesCopy())
+		}
+	}
+	mock.SignalStop(sess.ID)
+	waitForDone(t, ch)
+	waitTurnClosed(t, srv, sess.ID)
+	neverWithin(t, 300*time.Millisecond, "auto-continue after kill", func() bool { return len(mock.SentPromptsCopy()) > 1 })
 }
 
 // killSession presses the web UI's Kill button.
