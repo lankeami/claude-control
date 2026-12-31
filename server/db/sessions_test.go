@@ -634,6 +634,36 @@ func TestSetMaxContinuations(t *testing.T) {
 	}
 }
 
+func TestSetCompactEveryNContinues(t *testing.T) {
+	store := newTestStore(t)
+	sess := createManagedSession(t, store, "/tmp/set-compact-every-n")
+	if err := store.SetCompactEveryNContinues(sess.ID, 3); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetSession(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CompactEveryNContinues != 3 {
+		t.Fatalf("compact_every_n_continues = %d, want 3", got.CompactEveryNContinues)
+	}
+
+	// A soft-deleted session is left alone.
+	if err := store.DeleteSession(sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetCompactEveryNContinues(sess.ID, 9); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := store.db.QueryRow(`SELECT compact_every_n_continues FROM sessions WHERE id = ?`, sess.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 3 {
+		t.Fatalf("soft-deleted session compact_every_n_continues = %d, want 3 (unchanged)", n)
+	}
+}
+
 func TestSetTurnCount(t *testing.T) {
 	store := newTestStore(t)
 	sess := createManagedSession(t, store, "/tmp/set-turn-count")
