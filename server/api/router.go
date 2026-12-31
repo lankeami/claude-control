@@ -70,6 +70,12 @@ type Server struct {
 		afterClaim  func()
 		beforeStart func()
 	}
+	// transcriptTurnHooks is a test seam in transcriptTurn, nil outside
+	// tests: beforeSwap runs right before it swaps a fresh internal turn
+	// into the slot.
+	transcriptTurnHooks struct {
+		beforeSwap func()
+	}
 }
 
 func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath string, shutdownFunc func(), serverID string, taskTrigger TaskTrigger, instanceName string) http.Handler {

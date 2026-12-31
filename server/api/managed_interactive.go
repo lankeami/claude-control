@@ -1199,6 +1199,9 @@ func (s *Server) transcriptTurn(sessionID, msgID string) *interactiveTurnState {
 	nt.continuations = base
 	nt.internal = true
 	nt.endedCh = make(chan struct{})
+	if h := s.transcriptTurnHooks.beforeSwap; h != nil {
+		h()
+	}
 	if s.interactiveTurns.CompareAndSwap(sessionID, cur, nt) {
 		log.Printf("session %s: CLI-internal turn started, tracking its rounds separately", sessionID)
 		return nt
