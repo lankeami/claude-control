@@ -273,6 +273,13 @@ func (s *Store) SetMaxContinuations(id string, n int) error {
 	return err
 }
 
+// SetCompactEveryNContinues sets how often (every N automatic continuations)
+// a turn-limit continuation runs /compact first; 0 disables it.
+func (s *Store) SetCompactEveryNContinues(id string, n int) error {
+	_, err := s.db.Exec(`UPDATE sessions SET compact_every_n_continues = ? WHERE id = ? AND deleted_at IS NULL`, n, id)
+	return err
+}
+
 func (s *Store) ResetTurnCount(id string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET turn_count = 0 WHERE id = ? AND deleted_at IS NULL`, id)
 	return err

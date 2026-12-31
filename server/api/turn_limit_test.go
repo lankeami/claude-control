@@ -501,8 +501,12 @@ func testLateTranscriptLines(t *testing.T, grace time.Duration) {
 	// Inside the grace window a round with a new message ID also belongs to
 	// the finished turn. A phantom internal turn would publish turn_count 1.
 	if grace > 0 {
-		if got, err := store.GetSession(sess.ID); err != nil || got.TurnCount != 2 {
-			t.Fatalf("turn_count = %d (err %v) after late round ctl-3, want 2 (it started a phantom CLI-internal turn)", got.TurnCount, err)
+		got, err := store.GetSession(sess.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.TurnCount != 2 {
+			t.Fatalf("turn_count = %d after late round ctl-3, want 2 (it started a phantom CLI-internal turn)", got.TurnCount)
 		}
 	}
 	mock.EmitTranscriptLine(sess.ID, roundEntryLine("ctl-4", "end_turn", textBlock("read late too")))
@@ -778,8 +782,12 @@ func TestInternalTurnLimitEdges(t *testing.T) {
 		}
 		// A real prompt starts at continuation 0; the continuation's turn at 1.
 		v, _ := e.srv.interactiveTurns.Load(e.id)
-		if cur := v.(*interactiveTurnState); cur.continuationBase != 0 {
-			t.Fatalf("registered turn has continuationBase %d, want the web prompt's turn (0)", cur.continuationBase)
+		cur := v.(*interactiveTurnState)
+		cur.mu.Lock()
+		base := cur.continuationBase
+		cur.mu.Unlock()
+		if base != 0 {
+			t.Fatalf("registered turn has continuationBase %d, want the web prompt's turn (0)", base)
 		}
 	})
 	// The reaper or a crash can end the process without teardownSession, so
@@ -1179,4 +1187,68 @@ func TestTeardownAfterTurnLimitESCSent(t *testing.T) {
 	neverWithin(t, 400*time.Millisecond, "auto-continue after kill", func() bool {
 		return len(mock.SentPromptsCopy()) > 1 || mock.IsInteractiveRunning(sess.ID)
 	})
+}
+
+// TestTerminalStopReason: only a stop_reason that proves the round calls no
+// tool sends the turn-limit ESC at once; everything else holds it.
+func TestTerminalStopReason(t *testing.T) {
+	for r, want := range map[string]bool{
+		"end_turn":      true,
+		"max_tokens":    true,
+		"stop_sequence": true,
+		"refusal":       true,
+		"tool_use":      false,
+		"pause_turn":    false,
+		"":              false,
+		"something_new": false,
+	} {
+		if got := terminalStopReason(r); got != want {
+			t.Errorf("terminalStopReason(%q) = %v, want %v", r, got, want)
+		}
+	}
+}
+
+// TestInternalTurnStopBeforeItsLines: the tailer polls the transcript, so a
+// short CLI-internal turn's Stop hook can arrive before its rounds are read.
+// Those rounds belong to a finished turn: they must not trip the limit, and
+// must not leave an open internal turn whose count a later turn inherits.
+func TestInternalTurnStopBeforeItsLines(t *testing.T) {
+	e := newInternalTurnEnv(t, 2)
+	e.controllerTurn("start", "ctl-1")
+	internalTurnGrace = 200 * time.Millisecond // restored by newInternalTurnEnv
+	// Let the controller turn's window lapse: what follows is not its late lines.
+	time.Sleep(250 * time.Millisecond)
+
+	e.stopHook()
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("x-1", "end_turn", textBlock("one")))
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("x-2", "end_turn", textBlock("two")))
+	if n := e.mock.InterruptInteractiveCount(); n != 0 {
+		t.Fatalf("a turn that already stopped was interrupted (%d calls)", n)
+	}
+	time.Sleep(250 * time.Millisecond) // a later, separate internal turn
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("y-1", "end_turn", textBlock("next")))
+	if n := e.mock.InterruptInteractiveCount(); n != 0 {
+		t.Fatalf("a new internal turn's first round tripped the limit (%d calls): it inherited a stopped turn's count", n)
+	}
+}
+
+// TestInternalTurnContinuationCompacts: compact_every_n_continues applies to
+// a CLI-internal turn's continuation too: /compact runs before the
+// continuation prompt when the continuation number is due.
+func TestInternalTurnContinuationCompacts(t *testing.T) {
+	e := newInternalTurnEnv(t, 2)
+	if err := e.store().SetCompactEveryNContinues(e.id, 1); err != nil {
+		t.Fatal(err)
+	}
+	e.controllerTurn("start", "ctl-1")
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+	e.stopHook()
+	if p := e.waitPrompts(2); p[1] != "/compact" {
+		t.Fatalf("prompts = %v, want /compact before the continuation", p)
+	}
+	e.mock.SignalStop(e.id) // /compact finished
+	if p := e.waitPrompts(3); !strings.Contains(p[2], "Continue where you left off") {
+		t.Fatalf("prompts = %v, want the continuation after /compact", p)
+	}
 }
