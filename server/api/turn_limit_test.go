@@ -721,12 +721,53 @@ func TestInternalTurnLimitEdges(t *testing.T) {
 		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
 		e.stopHook()
 		e.waitPrompts(2)
-		neverWithin(t, 400*time.Millisecond, "continuation over the web prompt", func() bool {
-			return len(e.mock.SentPromptsCopy()) > 2
+		// Nothing of the continuation may show over the user's live turn: no
+		// auto_continuing event, no "done", no waiting state.
+		neverWithin(t, 400*time.Millisecond, "continuation side effects over the web prompt", func() bool {
+			if len(e.mock.SentPromptsCopy()) > 2 || len(e.continuations()) > 0 {
+				return true
+			}
+			select {
+			case msg := <-e.events:
+				return strings.Contains(msg, `"type":"done"`)
+			default:
+			}
+			sess, err := e.st.GetSession(e.id)
+			return err == nil && sess.ActivityState == "waiting"
 		})
 		if p := e.mock.SentPromptsCopy(); len(p) != 2 || p[1] != "new instructions" {
 			t.Fatalf("prompts = %v, want [start, new instructions]", p)
 		}
+	})
+	// The same race on the not-continuing paths: the continuation would stop
+	// (cap exhausted), and must not mark the user's live turn done/waiting.
+	t.Run("web prompt after the claim, cap exhausted", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		if err := e.store().SetMaxContinuations(e.id, 0); err != nil {
+			t.Fatal(err)
+		}
+		e.srv.continueHooks.afterClaim = func() {
+			resp, err := sendMessage(e.ts, e.id, "new instructions")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			resp.Body.Close()
+		}
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+		e.stopHook()
+		e.waitPrompts(2)
+		neverWithin(t, 400*time.Millisecond, "done/waiting over the web prompt", func() bool {
+			select {
+			case msg := <-e.events:
+				return strings.Contains(msg, `"type":"done"`) || strings.Contains(msg, `"auto_continue_exhausted"`)
+			default:
+			}
+			sess, err := e.st.GetSession(e.id)
+			return err == nil && sess.ActivityState == "waiting"
+		})
 	})
 	// A web prompt that arrives while the continuation starts its turn waits
 	// for that start, then supersedes it. Registering in between would let the
