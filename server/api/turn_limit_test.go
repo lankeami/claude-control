@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -173,5 +175,66 @@ func TestInteractiveCLIInternalTurnLimitAutoContinues(t *testing.T) {
 	prompts := mock.SentPromptsCopy()
 	if !strings.Contains(prompts[1], "Continue where you left off") {
 		t.Fatalf("prompts = %v", prompts)
+	}
+}
+
+// pressStopButton presses the web UI's Stop button.
+func pressStopButton(t *testing.T, ts *httptest.Server, sessionID string) {
+	t.Helper()
+	req, _ := http.NewRequest("POST", ts.URL+"/api/sessions/"+sessionID+"/interrupt", nil)
+	req.Header.Set("Authorization", "Bearer test-api-key")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("interrupt status = %d", resp.StatusCode)
+	}
+}
+
+// rejectedToolResultLine is the CLI's tool_result for a tool the user's ESC
+// rejected mid-run.
+func rejectedToolResultLine(toolUseID string) string {
+	return fmt.Sprintf(`{"type":"user","timestamp":"2026-06-12T00:00:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":%q,"is_error":true,"content":"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."}]}}`, toolUseID)
+}
+
+// TestTurnLimitStopButtonCancelsHeldLimit (#423 review): the limit is held
+// while the limit round's tool runs, and the user presses Stop. The rejected
+// tool_result that follows must not release the held turn-limit ESC, and the
+// turn must not auto-continue over the user's explicit stop.
+func TestTurnLimitStopButtonCancelsHeldLimit(t *testing.T) {
+	old := escStopFallback
+	escStopFallback = 200 * time.Millisecond
+	defer func() { escStopFallback = old }()
+
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-stop-held-limit", `["Bash"]`, 1, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+
+	resp, err := sendMessage(ts, sess.ID, "run the slow build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	mock.EmitTranscriptLine(sess.ID, toolUseTranscriptLine("msg-1", "tu-1")) // limit held on tu-1
+	pressStopButton(t, ts, sess.ID)
+	mock.EmitTranscriptLine(sess.ID, rejectedToolResultLine("tu-1"))
+
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseStopButton {
+		t.Fatalf("harness causes = %v, want only [%s]: the stop must cancel the held turn-limit ESC", c, managed.CauseStopButton)
+	}
+	mock.SignalStop(sess.ID)
+	waitForDone(t, ch)
+	time.Sleep(300 * time.Millisecond)
+	if p := mock.SentPromptsCopy(); len(p) != 1 {
+		t.Fatalf("prompts = %v, want only the user's prompt (no auto-continue after Stop)", p)
 	}
 }
