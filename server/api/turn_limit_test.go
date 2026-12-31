@@ -1688,3 +1688,146 @@ func TestCancelAndAbandonStopHoldTimer(t *testing.T) {
 		})
 	}
 }
+
+// TestExpireLimitHold pins expireLimitHold's guards on their own: a hold
+// fires only while it is pending, current (gen), un-interrupted and its turn
+// still open. close() alone also makes a pending hold unfireable.
+func TestExpireLimitHold(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(turn *interactiveTurnState)
+		want   bool
+	}{
+		{"pending current hold fires", func(*interactiveTurnState) {}, true},
+		{"closed turn never fires", func(turn *interactiveTurnState) { turn.closed = true }, false},
+		{"hold no longer pending", func(turn *interactiveTurnState) { turn.limitPending = false }, false},
+		{"stale gen", func(turn *interactiveTurnState) { turn.limitGen = 2 }, false},
+		{"interrupted otherwise", func(turn *interactiveTurnState) { turn.interruptedFor = "stop_button" }, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			turn := newInteractiveTurnState()
+			turn.limitPending = true
+			turn.limitGen = 1
+			turn.pendingToolIDs = map[string]bool{"tu-1": true}
+			c.mutate(turn)
+			before := turn.interruptedFor
+			_, ids, ok := turn.expireLimitHold(1)
+			if ok != c.want {
+				t.Fatalf("expireLimitHold ok = %v, want %v", ok, c.want)
+			}
+			_, _, _, why := turn.snapshot()
+			if c.want {
+				if why != interruptedTurnLimit || !slices.Equal(ids, []string{"tu-1"}) {
+					t.Fatalf("fired: interruptedFor=%q ids=%v, want max_turns [tu-1]", why, ids)
+				}
+			} else if why != before {
+				t.Fatalf("interruptedFor = %q, want it left at %q", why, before)
+			}
+		})
+	}
+	t.Run("close() on a pending hold", func(t *testing.T) {
+		turn := newInteractiveTurnState()
+		turn.limitPending = true
+		turn.limitGen = 1
+		turn.limitTimer = time.AfterFunc(time.Hour, func() {})
+		turn.close()
+		turn.mu.Lock()
+		pending, timer := turn.limitPending, turn.limitTimer
+		turn.mu.Unlock()
+		if pending || timer != nil {
+			t.Fatalf("after close: limitPending=%v limitTimer set=%v, want false, false", pending, timer != nil)
+		}
+		if _, _, ok := turn.expireLimitHold(1); ok {
+			t.Fatal("expireLimitHold fired for a closed turn")
+		}
+	})
+}
+
+// TestTurnLimitHoldDeadlineAutoContinues: the ESC sent by the hold deadline
+// is a turn-limit stop like any other, so the turn auto-continues, on a
+// controller turn (turn loop) and on a CLI-internal turn (the timer
+// goroutine starts continueAfterInternalTurnLimit).
+func TestTurnLimitHoldDeadlineAutoContinues(t *testing.T) {
+	t.Run("controller turn", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 1)
+		shortHoldMax(t)
+		resp, err := sendMessage(e.ts, e.id, "do the work")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		waitForTranscriptFn(t, e.mock, e.id)
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-hung")))
+		waitUntil(t, 2*time.Second, "turn-limit ESC after the hold deadline", func() bool {
+			return slices.Contains(e.mock.InterruptCausesCopy(), managed.CauseTurnLimit)
+		})
+		e.mock.SignalStop(e.id)
+		if p := e.waitPrompts(2); !strings.Contains(p[1], "Continue where you left off") {
+			t.Fatalf("prompts = %v, want the auto-continue after the deadline ESC", p)
+		}
+		if got := e.waitContinuations(1); got[0] != 1 {
+			t.Fatalf("continuations = %v, want [1]", got)
+		}
+	})
+	t.Run("CLI-internal turn", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		shortHoldMax(t)
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "tool_use", toolUseBlock("tu-hung")))
+		waitUntil(t, 2*time.Second, "turn-limit ESC after the hold deadline", func() bool {
+			return slices.Contains(e.mock.InterruptCausesCopy(), managed.CauseTurnLimit)
+		})
+		e.stopHook()
+		if got := e.waitContinuations(1); len(got) != 1 || got[0] != 1 {
+			t.Fatalf("continuations = %v, want one auto_continuing with count 1", got)
+		}
+		if p := e.waitPrompts(2); !strings.Contains(p[1], "Continue where you left off") {
+			t.Fatalf("prompts = %v, want the internal turn's continuation", p)
+		}
+	})
+}
+
+// TestToolIDParsers: releasing a held ESC rests on these two parsers, so
+// malformed or unusual entries must yield no ids instead of a wrong release.
+func TestToolIDParsers(t *testing.T) {
+	use := []struct {
+		name, line string
+		want       []string
+	}{
+		{"malformed JSON", `{"message":`, nil},
+		{"string content", `{"message":{"content":"plain text"}}`, nil},
+		{"no content", `{"message":{}}`, nil},
+		{"mixed blocks", `{"message":{"content":[{"type":"text","text":"hi"},{"type":"tool_use","id":"a"},{"type":"thinking"}]}}`, []string{"a"}},
+		{"empty id skipped", `{"message":{"content":[{"type":"tool_use","id":""},{"type":"tool_use","id":"b"}]}}`, []string{"b"}},
+		{"several ids", `{"message":{"content":[{"type":"tool_use","id":"a"},{"type":"tool_use","id":"b"}]}}`, []string{"a", "b"}},
+		{"tool_result is not a tool_use", `{"message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}`, nil},
+	}
+	for _, c := range use {
+		t.Run("extractToolUseIDs/"+c.name, func(t *testing.T) {
+			if got := extractToolUseIDs(c.line); !slices.Equal(got, c.want) {
+				t.Fatalf("extractToolUseIDs = %v, want %v", got, c.want)
+			}
+		})
+	}
+	result := []struct {
+		name, content string
+		want          []string
+	}{
+		{"malformed JSON", `[{"type":`, nil},
+		{"string content", `"plain text"`, nil},
+		{"null", `null`, nil},
+		{"mixed blocks", `[{"type":"text","text":"hi"},{"type":"tool_result","tool_use_id":"a","content":"ok"}]`, []string{"a"}},
+		{"empty id skipped", `[{"type":"tool_result","tool_use_id":""},{"type":"tool_result","tool_use_id":"b"}]`, []string{"b"}},
+		{"several ids", `[{"type":"tool_result","tool_use_id":"a"},{"type":"tool_result","tool_use_id":"b","is_error":true}]`, []string{"a", "b"}},
+		{"tool_use is not a tool_result", `[{"type":"tool_use","id":"a"}]`, nil},
+	}
+	for _, c := range result {
+		t.Run("toolResultIDs/"+c.name, func(t *testing.T) {
+			if got := toolResultIDs(json.RawMessage(c.content)); !slices.Equal(got, c.want) {
+				t.Fatalf("toolResultIDs = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
