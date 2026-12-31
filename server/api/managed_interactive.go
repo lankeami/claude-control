@@ -118,6 +118,10 @@ type interactiveTurnState struct {
 	// interruptedTurnLimit lets the turn auto-continue; any interrupt also
 	// arms escStopFallback.
 	interruptedFor string
+	// compactFirst: run the compact_every_n_continues check before the
+	// turn's first prompt. Set on a CLI-internal turn's continuation, which
+	// is started directly instead of by the turn loop's auto-continue step.
+	compactFirst bool
 	promptEchoed   bool   // the typed prompt appeared in the transcript
 	questionCh      chan struct{}
 	unknownCmd      string // slash command the CLI rejected ("Unknown command: ...")
@@ -797,6 +801,46 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 	continuationCount := turn.continuationBase
 	currentPrompt := prompt
 
+	// compactIfDue runs /compact before a continuation when
+	// compact_every_n_continues says this continuation is due. It returns
+	// true when the turn must end (superseded, or the process exited).
+	compactIfDue := func() bool {
+		if sess.CompactEveryNContinues <= 0 || continuationCount <= 0 || continuationCount%sess.CompactEveryNContinues != 0 {
+			return false
+		}
+		for drained := false; !drained; {
+			select {
+			case <-stopCh: // a stale Stop must not end the compact wait
+			default:
+				drained = true
+			}
+		}
+		broadcaster.Send(fmt.Sprintf(`{"type":"compacting","continuation_count":%d}`, continuationCount))
+		_, _ = s.store.CreateMessage(sessionID, "system", "Running /compact to reduce context size...", 0)
+		if err := s.manager.SendPrompt(sessionID, "/compact"); err != nil {
+			_, _ = s.store.CreateMessage(sessionID, "system", fmt.Sprintf("Compact failed: %v, continuing without it.", err), 0)
+		} else {
+			select {
+			case <-supersedeCh:
+				log.Printf("session %s: superseded during compact wait, exiting silently", sessionID)
+				return true
+			case <-stopCh:
+				_, _ = s.store.CreateMessage(sessionID, "system", "Compact complete.", 0)
+			case <-proc.Done:
+				_ = s.store.UpdateActivityState(sessionID, "idle")
+				broadcaster.Send(fmt.Sprintf(`{"type":"done","exit_code":%d}`, proc.ExitCode))
+				return true
+			case <-time.After(compactTimeout):
+				_, _ = s.store.CreateMessage(sessionID, "system", "Compact timed out, continuing.", 0)
+			}
+		}
+		broadcaster.Send(fmt.Sprintf(`{"type":"compact_complete","continuation_count":%d}`, continuationCount))
+		return false
+	}
+	if turn.compactFirst && compactIfDue() {
+		return
+	}
+
 	for {
 		turn.reset()
 		// Every prompt (and each continuation) gets a fresh round budget.
@@ -1032,27 +1076,8 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			return
 		}
 
-		if sess.CompactEveryNContinues > 0 && continuationCount%sess.CompactEveryNContinues == 0 {
-			broadcaster.Send(fmt.Sprintf(`{"type":"compacting","continuation_count":%d}`, continuationCount))
-			_, _ = s.store.CreateMessage(sessionID, "system", "Running /compact to reduce context size...", 0)
-			if err := s.manager.SendPrompt(sessionID, "/compact"); err != nil {
-				_, _ = s.store.CreateMessage(sessionID, "system", fmt.Sprintf("Compact failed: %v, continuing without it.", err), 0)
-			} else {
-				select {
-				case <-supersedeCh:
-					log.Printf("session %s: superseded during compact wait, exiting silently", sessionID)
-					return
-				case <-stopCh:
-					_, _ = s.store.CreateMessage(sessionID, "system", "Compact complete.", 0)
-				case <-proc.Done:
-					_ = s.store.UpdateActivityState(sessionID, "idle")
-					broadcaster.Send(fmt.Sprintf(`{"type":"done","exit_code":%d}`, proc.ExitCode))
-					return
-				case <-time.After(compactTimeout):
-					_, _ = s.store.CreateMessage(sessionID, "system", "Compact timed out, continuing.", 0)
-				}
-			}
-			broadcaster.Send(fmt.Sprintf(`{"type":"compact_complete","continuation_count":%d}`, continuationCount))
+		if compactIfDue() {
+			return
 		}
 
 		currentPrompt = turnLimitContinuePrompt
@@ -1165,13 +1190,27 @@ func (s *Server) transcriptTurn(sessionID, msgID string) *interactiveTurnState {
 }
 
 // endCLIInternalTurn handles a Stop hook for a turn the CLI started itself.
-// Controller turns are ended by their turn loop, so they are left alone.
+// Controller turns are ended by their turn loop, so an open one is left
+// alone. When the current turn is already closed, the Stop belongs to a
+// CLI-internal turn the tailer has not read yet (its rounds reach the
+// transcript after the hook): the late-line window restarts at this Stop, so
+// those rounds are taken as lines of a finished turn instead of opening an
+// internal turn that no Stop would ever close.
 func (s *Server) endCLIInternalTurn(sessionID string) {
-	if v, ok := s.interactiveTurns.Load(sessionID); ok {
-		if t := v.(*interactiveTurnState); t.internal {
-			t.close()
-		}
+	v, ok := s.interactiveTurns.Load(sessionID)
+	if !ok {
+		return
 	}
+	t := v.(*interactiveTurnState)
+	if t.internal {
+		t.close()
+		return
+	}
+	t.mu.Lock()
+	if t.closed {
+		t.closedAt = time.Now()
+	}
+	t.mu.Unlock()
 }
 
 // terminalStopReason reports whether a round's stop_reason proves it calls
@@ -1276,8 +1315,11 @@ func (s *Server) interruptForTurnLimit(sessionID string, turn *interactiveTurnSt
 }
 
 // continueAfterInternalTurnLimit waits for a CLI-internal turn interrupted by
-// the turn limit to end, then auto-continues it through the normal turn loop
-// (which also owns compaction and the continuation cap).
+// the turn limit to end, then applies the same auto-continue rules as the
+// turn loop (nextAutoContinue: continuation cap and no-progress stop) and
+// starts the continuation as a new controller turn. That turn runs the
+// compact_every_n_continues check before its prompt (compactFirst), as the
+// loop does before each continuation it sends itself.
 func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interactiveTurnState) {
 	select {
 	case <-turn.endedCh:
@@ -1328,6 +1370,7 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 	claimed.mu.Lock()
 	claimed.continuationBase = next
 	claimed.continuations = next
+	claimed.compactFirst = true
 	claimed.mu.Unlock()
 	if !ok {
 		abandon()
