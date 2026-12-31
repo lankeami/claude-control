@@ -679,15 +679,17 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			if !hasOnlyTextContent(entry.Message.Content) {
 				broadcaster.Send(line)
 				s.processWorktreeResults(entry.Message.Content, sessionID, broadcaster)
-				// A tool_result for the pending question means it was answered
-				// outside the web UI (TUI/terminal) — clear the card and let
-				// the turn loop resume via the WaitForClear channel.
+				// Release a held turn-limit ESC once the limit round's tools
+				// have returned.
 				if v, ok := s.interactiveTurns.Load(sessionID); ok {
 					cur := v.(*interactiveTurnState)
 					if cur.resolvePendingTools(toolResultIDs(entry.Message.Content)) {
 						s.interruptForTurnLimit(sessionID, cur, maxTurns)
 					}
 				}
+				// A tool_result for the pending question means it was answered
+				// outside the web UI (TUI/terminal) — clear the card and let
+				// the turn loop resume via the WaitForClear channel.
 				if pq := s.pendingQuestions.Get(sessionID); pq != nil && hasToolResultFor(entry.Message.Content, pq.ToolUseID) {
 					log.Printf("session %s: pending question %s answered outside the UI, clearing", sessionID, pq.ToolUseID)
 					s.pendingQuestions.Delete(sessionID)
@@ -1061,7 +1063,9 @@ func (s *Server) nextAutoContinue(sessionID string, sess *db.Session, broadcaste
 
 // publishTurnCount persists and broadcasts the round count of the turn in
 // flight — the same count that enforces max_turns — so the UI's "Turns
-// N/max" is exactly what triggers the limit (#415).
+// N/max" is exactly what triggers the limit (#415). Interactive mode only:
+// print mode's turn_count is a running count across messages (see
+// db.Store.SetTurnCount).
 func (s *Server) publishTurnCount(sessionID string, n int, broadcaster *managed.Broadcaster) {
 	_ = s.store.SetTurnCount(sessionID, n)
 	evt, _ := json.Marshal(map[string]any{"type": "turn_count", "turn_count": n})

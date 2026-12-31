@@ -28,7 +28,7 @@ type Session struct {
 	ClaudeSessionID        string    `json:"claude_session_id,omitempty"`
 	MaxContinuations       int       `json:"max_continuations"`
 	ActivityState          string    `json:"activity_state"`
-	TurnCount              int       `json:"turn_count"`
+	TurnCount              int       `json:"turn_count"` // meaning differs per backend: see SetTurnCount
 	Name                   string    `json:"name"`
 	CompactEveryNContinues int       `json:"compact_every_n_continues"`
 	Model                  string    `json:"model,omitempty"`
@@ -246,6 +246,8 @@ func (s *Store) SetSessionStatus(id, status string) error {
 	return err
 }
 
+// IncrementTurnCount adds one to turn_count: print mode's running count of
+// turns across messages (interactive mode uses SetTurnCount instead).
 func (s *Store) IncrementTurnCount(id string) (int, error) {
 	var count int
 	err := s.db.QueryRow(`UPDATE sessions SET turn_count = turn_count + 1 WHERE id = ? AND deleted_at IS NULL RETURNING turn_count`, id).Scan(&count)
@@ -254,7 +256,11 @@ func (s *Store) IncrementTurnCount(id string) (int, error) {
 
 // SetTurnCount stores the model rounds used by the turn in flight. For
 // interactive sessions this is the same count that enforces max_turns, so
-// the UI's "Turns N/max" matches what triggers the limit (#415).
+// the UI's "Turns N/max" matches what triggers the limit (#415). Print mode
+// keeps its cumulative IncrementTurnCount, so the column's meaning depends on
+// the backend: interactive mode stores the model rounds of the prompt in
+// flight (reset on every prompt and continuation), print mode a running
+// count across messages. The turn_count SSE event carries the same value.
 func (s *Store) SetTurnCount(id string, n int) error {
 	_, err := s.db.Exec(`UPDATE sessions SET turn_count = ? WHERE id = ? AND deleted_at IS NULL`, n, id)
 	return err
