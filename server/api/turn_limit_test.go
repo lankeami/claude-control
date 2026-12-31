@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -612,6 +613,80 @@ func TestInternalTurnLimitEdges(t *testing.T) {
 		})
 		if p := e.mock.SentPromptsCopy(); len(p) != 2 || p[1] != "new instructions" {
 			t.Fatalf("prompts = %v, want [start, new instructions] (no continuation over the web prompt)", p)
+		}
+	})
+	// A web prompt that takes the slot after the continuation claimed it
+	// (while it reads the session and decides to continue) wins: the
+	// continuation's final check backs off instead of superseding it.
+	t.Run("web prompt after the claim", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		e.srv.continueHooks.afterClaim = func() {
+			resp, err := sendMessage(e.ts, e.id, "new instructions")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			resp.Body.Close()
+		}
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+		e.stopHook()
+		e.waitPrompts(2)
+		neverWithin(t, 400*time.Millisecond, "continuation over the web prompt", func() bool {
+			return len(e.mock.SentPromptsCopy()) > 2
+		})
+		if p := e.mock.SentPromptsCopy(); len(p) != 2 || p[1] != "new instructions" {
+			t.Fatalf("prompts = %v, want [start, new instructions]", p)
+		}
+	})
+	// A web prompt that arrives while the continuation starts its turn waits
+	// for that start, then supersedes it. Registering in between would let the
+	// continuation cancel the user's turn goroutine and run on a turn state
+	// that is no longer registered.
+	t.Run("web prompt during the continuation start", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		var registeredInWindow bool
+		hookDone := make(chan struct{})
+		e.srv.continueHooks.beforeStart = func() {
+			defer close(hookDone)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				resp, err := sendMessage(e.ts, e.id, "new instructions")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				resp.Body.Close()
+			}()
+			select {
+			case <-done:
+				registeredInWindow = true
+			case <-time.After(300 * time.Millisecond):
+			}
+		}
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+		e.stopHook()
+		select {
+		case <-hookDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the continuation never reached its start")
+		}
+		if registeredInWindow {
+			t.Fatal("the web prompt registered its turn between the continuation's final check and its start")
+		}
+		// Both prompts go out, and the user's turn is the one left registered.
+		p := e.waitPrompts(3)
+		if !slices.Contains(p, "new instructions") {
+			t.Fatalf("prompts = %v, want the web prompt sent", p)
+		}
+		// A real prompt starts at continuation 0; the continuation's turn at 1.
+		v, _ := e.srv.interactiveTurns.Load(e.id)
+		if cur := v.(*interactiveTurnState); cur.continuationBase != 0 {
+			t.Fatalf("registered turn has continuationBase %d, want the web prompt's turn (0)", cur.continuationBase)
 		}
 	})
 	// The reaper or a crash can end the process without teardownSession, so

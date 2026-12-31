@@ -1273,6 +1273,9 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 	if !s.interactiveTurns.CompareAndSwap(sessionID, turn, claimed) {
 		return
 	}
+	if h := s.continueHooks.afterClaim; h != nil {
+		h()
+	}
 	// Leaves the claimed slot as a finished turn when not continuing.
 	abandon := func() { claimed.close() }
 	sess, err := s.store.GetSession(sessionID)
@@ -1305,6 +1308,9 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 		return
 	}
 	_ = s.store.UpdateActivityState(sessionID, "working")
+	if h := s.continueHooks.beforeStart; h != nil {
+		h()
+	}
 	s.startInteractiveTurn(sess, turnLimitContinuePrompt, nil, claimed)
 }
 

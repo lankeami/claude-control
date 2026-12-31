@@ -59,6 +59,13 @@ type Server struct {
 	// questionKeyLocks maps sessionID -> *sync.Mutex serializing the
 	// AskUserQuestion keystroke sequence per session.
 	questionKeyLocks sync.Map
+	// continueHooks are test seams in continueAfterInternalTurnLimit, nil
+	// outside tests: afterClaim runs right after the continuation claims the
+	// turn slot, beforeStart right before it starts the continuation turn.
+	continueHooks struct {
+		afterClaim  func()
+		beforeStart func()
+	}
 }
 
 func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath string, shutdownFunc func(), serverID string, taskTrigger TaskTrigger, instanceName string) http.Handler {
