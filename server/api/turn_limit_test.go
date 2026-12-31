@@ -238,3 +238,89 @@ func TestTurnLimitStopButtonCancelsHeldLimit(t *testing.T) {
 		t.Fatalf("prompts = %v, want only the user's prompt (no auto-continue after Stop)", p)
 	}
 }
+
+// roundEntryLine is one content-block entry of a model round as the CLI
+// writes it: entries of one round share the message ID and carry the
+// round's final stop_reason.
+func roundEntryLine(msgID, stopReason, block string) string {
+	return fmt.Sprintf(`{"type":"assistant","timestamp":"2026-06-12T00:00:00Z","message":{"id":%q,"role":"assistant","content":[%s],"stop_reason":%q,"usage":{"input_tokens":1,"output_tokens":1}}}`, msgID, block, stopReason)
+}
+
+func textBlock(text string) string { return fmt.Sprintf(`{"type":"text","text":%q}`, text) }
+
+func toolUseBlock(id string) string {
+	return fmt.Sprintf(`{"type":"tool_use","id":%q,"name":"Bash","input":{"command":"make build"}}`, id)
+}
+
+// startLimitTurn opens a managed session with the given max_turns and sends
+// one prompt, returning once the transcript callback is registered.
+func startLimitTurn(t *testing.T, maxTurns int) (*MockManager, string) {
+	t.Helper()
+	old := escStopFallback
+	escStopFallback = 200 * time.Millisecond
+	t.Cleanup(func() { escStopFallback = old })
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-limit-"+strings.ReplaceAll(t.Name(), "/", "-"), `["Bash"]`, maxTurns, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := sendMessage(ts, sess.ID, "do the work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+	return mock, sess.ID
+}
+
+// TestTurnLimitRoundSplitAcrossEntries (#423 review): the CLI writes one
+// transcript entry per content block, and a text or thinking block usually
+// precedes the tool_use. The held ESC must cover the whole round, not just a
+// round whose first entry is the tool_use. EmitTranscriptLine runs the
+// callback synchronously, so each check sees every line already processed.
+func TestTurnLimitRoundSplitAcrossEntries(t *testing.T) {
+	t.Run("text then tool_use", func(t *testing.T) {
+		mock, id := startLimitTurn(t, 1)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", textBlock("Building now.")))
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+		if n := mock.InterruptInteractiveCount(); n != 0 {
+			t.Fatalf("interrupted before the round's tool ran (%d calls)", n)
+		}
+		mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-1"))
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit] once the tool result is in", c)
+		}
+	})
+	t.Run("parallel tool_use entries", func(t *testing.T) {
+		mock, id := startLimitTurn(t, 1)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-a")))
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-b")))
+		mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-a"))
+		if n := mock.InterruptInteractiveCount(); n != 0 {
+			t.Fatalf("interrupted while tu-b was still running (%d calls)", n)
+		}
+		mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-b"))
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit] after every result", c)
+		}
+	})
+	t.Run("text-only limit round interrupts at once", func(t *testing.T) {
+		mock, id := startLimitTurn(t, 1)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "end_turn", textBlock("Done.")))
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit]", c)
+		}
+	})
+	// A tool_result the controller never matched (malformed entry, id
+	// mismatch) must not disable the limit: the next model round can only
+	// start after every tool returned, so it releases the held ESC.
+	t.Run("next round releases a held limit", func(t *testing.T) {
+		mock, id := startLimitTurn(t, 1)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+		mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-unrelated"))
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-2", "tool_use", toolUseBlock("tu-2")))
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit] when the next round starts", c)
+		}
+	})
+}
