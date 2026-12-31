@@ -168,7 +168,8 @@ func TestOneTurnLimitToolCallLabeledAsHarness(t *testing.T) {
 	mock.EmitTranscriptLine(sess.ID, `{"type":"assistant","timestamp":"2026-12-29T00:00:00Z","message":{"id":"msg_1","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"git status"}}],"usage":{"input_tokens":10,"output_tokens":10}}}`)
 	// The turn-limit ESC waits for the running tool to finish (#415), so
 	// it lands on the next model request rather than rejecting the tool.
-	time.Sleep(50 * time.Millisecond)
+	// EmitTranscriptLine runs the transcript callback synchronously, so the
+	// line has been fully processed when this check runs — no sleep needed.
 	if c := mock.InterruptCausesCopy(); len(c) != 0 {
 		t.Fatalf("interrupted while the tool was still running: causes = %v", c)
 	}

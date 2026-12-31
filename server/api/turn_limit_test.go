@@ -101,8 +101,9 @@ func TestInteractiveFiftyToolRoundsInOnePrompt(t *testing.T) {
 
 	// 50th round: the tool is running — the ESC must not land until its
 	// result is in, or the grep is rejected mid-run.
+	// EmitTranscriptLine runs the transcript callback synchronously, so the
+	// line has been fully processed when the check below runs.
 	mock.EmitTranscriptLine(sess.ID, toolUseTranscriptLine("msg-50", "tu-50"))
-	time.Sleep(50 * time.Millisecond)
 	if n := mock.InterruptInteractiveCount(); n != 0 {
 		t.Fatalf("interrupted while the 50th tool was still running (%d calls)", n)
 	}
