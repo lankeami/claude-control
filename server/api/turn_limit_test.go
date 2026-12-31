@@ -1494,15 +1494,20 @@ func TestTurnLimitHoldTimerAfterTurnEnds(t *testing.T) {
 		waitTurnClosed(t, srv, id)
 		noTurnLimitESC(t, mock, 3*hold)
 	})
-	t.Run("turn superseded by a new prompt", func(t *testing.T) {
+	// The web API refuses a prompt while a turn runs (409), but controller
+	// paths (workflow messages) start a new turn that supersedes it.
+	t.Run("turn superseded by a new turn", func(t *testing.T) {
 		hold := shortHoldMax(t)
-		ts, mock, id, _ := startLimitTurnS(t, 1)
+		_, mock, id, srv := startLimitTurnS(t, 1)
 		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
-		resp, err := sendMessage(ts, id, "new instructions")
+		v, _ := srv.interactiveTurns.Load(id)
+		held := v.(*interactiveTurnState)
+		sess, err := srv.store.GetSession(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
+		srv.sendMessageInteractive(sess, "new instructions", nil)
+		waitUntil(t, 2*time.Second, "superseded turn closed", held.isClosed)
 		noTurnLimitESC(t, mock, 3*hold)
 	})
 	t.Run("CLI-internal turn ended by its Stop hook", func(t *testing.T) {
