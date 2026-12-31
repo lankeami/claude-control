@@ -17,9 +17,17 @@ import (
 
 func setupInteractiveTestServer(t *testing.T) (*httptest.Server, *db.Store, *MockManager) {
 	t.Helper()
-	ts, store, mock := setupMockTestServer(t)
-	mock.ConfigValue = managed.Config{Mode: "interactive", BinaryPath: "/usr/local/bin/claude-controller", ServerPort: 8080}
+	ts, store, mock, _ := setupInteractiveTestServerS(t)
 	return ts, store, mock
+}
+
+// setupInteractiveTestServerS is setupInteractiveTestServer that also returns
+// the Server, so a test can wait on its turn state instead of sleeping.
+func setupInteractiveTestServerS(t *testing.T) (*httptest.Server, *db.Store, *MockManager, *Server) {
+	t.Helper()
+	ts, store, mock, srv := setupMockTestServerS(t)
+	mock.ConfigValue = managed.Config{Mode: "interactive", BinaryPath: "/usr/local/bin/claude-controller", ServerPort: 8080}
+	return ts, store, mock, srv
 }
 
 func waitForTranscriptFn(t *testing.T, mock *MockManager, sessionID string) {

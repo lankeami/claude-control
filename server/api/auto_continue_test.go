@@ -21,6 +21,13 @@ import (
 
 func setupMockTestServer(t *testing.T) (*httptest.Server, *db.Store, *MockManager) {
 	t.Helper()
+	ts, store, mock, _ := setupMockTestServerS(t)
+	return ts, store, mock
+}
+
+// setupMockTestServerS is setupMockTestServer that also returns the Server.
+func setupMockTestServerS(t *testing.T) (*httptest.Server, *db.Store, *MockManager, *Server) {
+	t.Helper()
 	dir := t.TempDir()
 	store, err := db.Open(filepath.Join(dir, "test.db"))
 	if err != nil {
@@ -30,10 +37,10 @@ func setupMockTestServer(t *testing.T) (*httptest.Server, *db.Store, *MockManage
 
 	mock := NewMockManager()
 	envPath := filepath.Join(dir, ".env")
-	router := NewRouter(store, "test-api-key", mock, envPath, nil, "test-server-id", nil, "default")
+	srv, router := newRouter(store, "test-api-key", mock, envPath, nil, "test-server-id", nil, "default")
 	ts := httptest.NewServer(router)
 	t.Cleanup(ts.Close)
-	return ts, store, mock
+	return ts, store, mock, srv
 }
 
 func sendMessage(ts *httptest.Server, sessionID, message string) (*http.Response, error) {

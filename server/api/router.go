@@ -61,15 +61,15 @@ type Server struct {
 	questionKeyLocks sync.Map
 }
 
-// onNewServer, when set (tests only), receives each Server NewRouter builds,
-// so a test can wait on its internal turn state instead of sleeping.
-var onNewServer func(*Server)
-
 func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath string, shutdownFunc func(), serverID string, taskTrigger TaskTrigger, instanceName string) http.Handler {
+	_, h := newRouter(store, apiKey, mgr, envPath, shutdownFunc, serverID, taskTrigger, instanceName)
+	return h
+}
+
+// newRouter is NewRouter that also returns the Server, so a test can wait on
+// its internal turn state instead of sleeping.
+func newRouter(store *db.Store, apiKey string, mgr SessionManager, envPath string, shutdownFunc func(), serverID string, taskTrigger TaskTrigger, instanceName string) (*Server, http.Handler) {
 	s := &Server{store: store, manager: mgr, envPath: envPath, instanceName: instanceName, permissions: NewPermissionManager(), pendingQuestions: NewPendingQuestionManager(), shutdownFunc: shutdownFunc, serverID: serverID, taskTrigger: taskTrigger}
-	if onNewServer != nil {
-		onNewServer(s)
-	}
 
 	// Initialize workflow engine with callbacks wired to the server
 	s.workflowEngine = managed.NewWorkflowEngine(
@@ -278,7 +278,7 @@ func NewRouter(store *db.Store, apiKey string, mgr SessionManager, envPath strin
 	// Static files — no auth required
 	root.Handle("/", web.Handler())
 
-	return RecoveryMiddleware(root)
+	return s, RecoveryMiddleware(root)
 }
 
 // RecoveryMiddleware catches panics in HTTP handlers, logs the stack trace,

@@ -37,22 +37,6 @@ func waitUntil(t *testing.T, d time.Duration, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// TestInteractiveFiftyToolRoundsInOnePrompt reproduces issue #415: one user
-// prompt that takes 50 tool rounds with the default max_turns=50. The turn
-// count the UI shows (session turn_count + turn_count events) must be the
-// same count that triggers the limit, the ESC must wait for the 50th tool's
-// result instead of rejecting the tool mid-run, and auto-continue must follow.
-// setupInteractiveTestServerS is setupInteractiveTestServer that also returns
-// the Server, so a test can wait on its turn state instead of sleeping.
-func setupInteractiveTestServerS(t *testing.T) (*httptest.Server, *db.Store, *MockManager, *Server) {
-	t.Helper()
-	var srv *Server
-	onNewServer = func(s *Server) { srv = s }
-	defer func() { onNewServer = nil }()
-	ts, store, mock := setupInteractiveTestServer(t)
-	return ts, store, mock, srv
-}
-
 // waitTurnClosed waits until the session's current turn state is closed (the
 // turn loop returned, or a CLI-internal turn ended).
 func waitTurnClosed(t *testing.T, s *Server, sessionID string) {
@@ -75,6 +59,11 @@ func neverWithin(t *testing.T, d time.Duration, what string, cond func() bool) {
 	}
 }
 
+// TestInteractiveFiftyToolRoundsInOnePrompt reproduces issue #415: one user
+// prompt that takes 50 tool rounds with the default max_turns=50. The turn
+// count the UI shows (session turn_count + turn_count events) must be the
+// same count that triggers the limit, the ESC must wait for the 50th tool's
+// result instead of rejecting the tool mid-run, and auto-continue must follow.
 func TestInteractiveFiftyToolRoundsInOnePrompt(t *testing.T) {
 	old := escStopFallback
 	escStopFallback = 200 * time.Millisecond
