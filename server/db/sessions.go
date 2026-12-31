@@ -268,6 +268,11 @@ func (s *Store) SetTurnCount(id string, n int) error {
 
 // SetMaxContinuations sets how many automatic continuations a turn-limit
 // stop may chain before the session waits for the user.
+//
+// Test-setup helper: no production code calls it (max_continuations keeps
+// its column default; no create or update path sets it). It lives here, not
+// in an export_test.go, because the api package's tests need it and
+// _test.go files are not visible across packages.
 func (s *Store) SetMaxContinuations(id string, n int) error {
 	_, err := s.db.Exec(`UPDATE sessions SET max_continuations = ? WHERE id = ? AND deleted_at IS NULL`, n, id)
 	return err
@@ -275,6 +280,10 @@ func (s *Store) SetMaxContinuations(id string, n int) error {
 
 // SetCompactEveryNContinues sets how often (every N automatic continuations)
 // a turn-limit continuation runs /compact first; 0 disables it.
+//
+// Test-setup helper like SetMaxContinuations: production sets this value at
+// creation (CreateManagedSession), and the api tests change it on a session
+// their shared fixture already created.
 func (s *Store) SetCompactEveryNContinues(id string, n int) error {
 	_, err := s.db.Exec(`UPDATE sessions SET compact_every_n_continues = ? WHERE id = ? AND deleted_at IS NULL`, n, id)
 	return err
