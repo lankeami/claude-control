@@ -373,6 +373,78 @@ func TestTurnLimitRoundSplitAcrossEntries(t *testing.T) {
 	})
 }
 
+// legacyRoundEntryLine is a content-block entry with no stop_reason field at
+// all, the shape assistantTranscriptLine had before the stop_reason rule.
+func legacyRoundEntryLine(msgID, block string) string {
+	return fmt.Sprintf(`{"type":"assistant","timestamp":"2026-06-12T00:00:00Z","message":{"id":%q,"role":"assistant","content":[%s],"usage":{"input_tokens":1,"output_tokens":1}}}`, msgID, block)
+}
+
+// TestTurnLimitHeldOnUnprovenRound (#423 review round 1): a limit round whose
+// entries do not prove it runs no tool (no stop_reason field, or null) holds
+// the ESC. The hold is released by the next model round, or by a tool_result
+// of the held round's own tool; a round that turns out to be text-only ends
+// through the Stop hook with no turn-limit interrupt and no auto-continue.
+func TestTurnLimitHeldOnUnprovenRound(t *testing.T) {
+	assertNoLimitStop := func(t *testing.T, mock *MockManager, id string) {
+		t.Helper()
+		mock.SignalStop(id)
+		neverWithin(t, 400*time.Millisecond, "turn-limit interrupt or auto-continue after the Stop hook", func() bool {
+			return mock.InterruptInteractiveCount() > 0 || len(mock.SentPromptsCopy()) > 1
+		})
+	}
+	t.Run("no stop_reason field, then the Stop hook", func(t *testing.T) {
+		mock, id := startLimitTurn(t, 1)
+		mock.EmitTranscriptLine(id, legacyRoundEntryLine("msg-1", textBlock("Done.")))
+		if n := mock.InterruptInteractiveCount(); n != 0 {
+			t.Fatalf("interrupted on a round with no stop_reason (%d calls), want the ESC held", n)
+		}
+		assertNoLimitStop(t, mock, id)
+	})
+	t.Run("no stop_reason field, then the next round", func(t *testing.T) {
+		mock, id := startLimitTurn(t, 1)
+		mock.EmitTranscriptLine(id, legacyRoundEntryLine("msg-1", textBlock("Looking.")))
+		mock.EmitTranscriptLine(id, legacyRoundEntryLine("msg-2", textBlock("Still looking.")))
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit] when the next round starts", c)
+		}
+	})
+	t.Run("null stop_reason on every block, then the Stop hook", func(t *testing.T) {
+		mock, id := startLimitTurn(t, 1)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "", textBlock("Part one.")))
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "", textBlock("Part two.")))
+		assertNoLimitStop(t, mock, id)
+	})
+	t.Run("null then end_turn text blocks, then the Stop hook", func(t *testing.T) {
+		mock, id := startLimitTurn(t, 1)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "", textBlock("Part one.")))
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "end_turn", textBlock("Part two.")))
+		if n := mock.InterruptInteractiveCount(); n != 0 {
+			t.Fatalf("a later block of the held round released the ESC (%d calls)", n)
+		}
+		assertNoLimitStop(t, mock, id)
+	})
+	// While the hold has seen no tool_use of its round yet, a tool_result
+	// (from an earlier round) must not release it: pendingToolIDs is still
+	// empty, so without the limitToolsSeen guard it would fire at once.
+	t.Run("earlier tool_result before the held round's tool_use", func(t *testing.T) {
+		mock, id := startLimitTurn(t, 2)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-0")))
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-2", "", textBlock("Next step.")))
+		mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-0"))
+		if n := mock.InterruptInteractiveCount(); n != 0 {
+			t.Fatalf("an earlier round's tool_result released the held ESC (%d calls)", n)
+		}
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-2", "tool_use", toolUseBlock("tu-1")))
+		if n := mock.InterruptInteractiveCount(); n != 0 {
+			t.Fatalf("interrupted while the held round's tool ran (%d calls)", n)
+		}
+		mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-1"))
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit] once the held round's tool returned", c)
+		}
+	})
+}
+
 // TestLateTranscriptLinesAfterStopStartNoInternalTurn (#423 review): the
 // poll-based tailer can deliver a controller turn's last entries after its
 // Stop hook ended the turn loop. Those lines (another content block of an
