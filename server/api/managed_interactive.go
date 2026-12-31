@@ -494,7 +494,13 @@ func (s *Server) sendMessageInteractiveFrom(sess *db.Session, message string, im
 	mu := s.turnStartLock(sessionID)
 	mu.Lock()
 	defer mu.Unlock()
-	s.interactiveTurns.Store(sessionID, turn)
+	// The replaced turn is over: close it, which also drops a turn-limit ESC
+	// it still held and stops that hold's timer. A controller turn's loop
+	// would close it on its way out, but a CLI-internal turn has no loop, so
+	// without this its hold would fire into this new turn.
+	if prev, loaded := s.interactiveTurns.Swap(sessionID, turn); loaded {
+		prev.(*interactiveTurnState).close()
+	}
 	s.startInteractiveTurn(sess, message, imagePaths, turn)
 }
 
