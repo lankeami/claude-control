@@ -109,7 +109,14 @@ type interactiveTurnState struct {
 	assistantCount int
 	inputTokens    int
 	outputTokens   int
-	interruptedFor string // "" | "max_turns" | a harness cause that overrode the limit
+	// interruptedFor records why the turn was interrupted: "" (not
+	// interrupted), "max_turns" (the turn-limit ESC, which arms the
+	// auto-continue), any other harness cause that interrupted the turn
+	// (it overrides a held limit, and a user-initiated stop overrides a
+	// limit ESC already sent), or "teardown:<reason>" once kill, clear,
+	// resume or delete tore the process down. Only "max_turns" lets the turn
+	// auto-continue; any interrupt also arms escStopFallback.
+	interruptedFor string
 	promptEchoed   bool   // the typed prompt appeared in the transcript
 	questionCh      chan struct{}
 	unknownCmd      string // slash command the CLI rejected ("Unknown command: ...")
@@ -1140,12 +1147,15 @@ func (t *interactiveTurnState) resolvePendingTools(ids []string) bool {
 	return true
 }
 
-// cancelTurnLimitFor makes another controller interrupt win over the turn
-// limit. A held turn-limit ESC is dropped: the ESC being sent now rejects the
-// running tool, and that rejected tool_result must not release the held ESC
-// or start an auto-continue. A stop someone asked for (stop button, workflow
-// cancel) also overrides a turn-limit ESC already sent, so the turn loop never
-// auto-continues over it.
+// cancelTurnLimitFor records a controller interrupt other than the turn limit
+// on the current turn's interruptedFor (the first harness cause to interrupt
+// the turn is kept, and it arms escStopFallback), and makes it win over the
+// turn limit. A held turn-limit ESC is dropped: the ESC being sent now rejects
+// the running tool, and that rejected tool_result must not release the held
+// ESC or start an auto-continue. A stop someone asked for (stop button,
+// workflow cancel) also replaces a turn-limit ESC already sent ("max_turns"),
+// so the turn loop never auto-continues over it; an automatic cause (workflow
+// timeout) leaves "max_turns" in place.
 func (s *Server) cancelTurnLimitFor(sessionID string, cause managed.HarnessCause) {
 	if cause == managed.CauseTurnLimit || cause == managed.CausePermissionTimeout {
 		return
@@ -1161,6 +1171,36 @@ func (s *Server) cancelTurnLimitFor(sessionID string, cause managed.HarnessCause
 	t.pendingToolIDs = nil
 	if t.interruptedFor == "" || (t.interruptedFor == "max_turns" && cause.UserInitiated()) {
 		t.interruptedFor = string(cause)
+	}
+}
+
+// teardownSession tears down a session's process for kill, clear, resume or
+// delete. The current turn is marked torn down first, so no auto-continue
+// (the turn loop's, or a CLI-internal turn's continuation waiting for its
+// turn to end) sends a prompt afterwards: that prompt would spawn a new
+// claude process for a session the user just stopped.
+func (s *Server) teardownSession(sessionID string, timeout time.Duration, reason string) error {
+	s.abandonInteractiveTurn(sessionID, reason)
+	return s.manager.TeardownWithReason(sessionID, timeout, reason)
+}
+
+// abandonInteractiveTurn marks the session's current turn as torn down: it
+// drops a held turn-limit ESC and replaces interruptedFor, so nothing
+// auto-continues it. A CLI-internal turn is also closed, which wakes a
+// continuation waiting on it; a controller turn's loop closes its own turn.
+func (s *Server) abandonInteractiveTurn(sessionID, reason string) {
+	v, ok := s.interactiveTurns.Load(sessionID)
+	if !ok {
+		return
+	}
+	t := v.(*interactiveTurnState)
+	t.mu.Lock()
+	t.limitPending = false
+	t.pendingToolIDs = nil
+	t.interruptedFor = "teardown:" + reason
+	t.mu.Unlock()
+	if t.internal {
+		t.close()
 	}
 }
 
@@ -1199,6 +1239,12 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 		return
 	}
 	broadcaster := s.manager.GetBroadcaster(sessionID)
+	// The process it interrupted is gone (killed, reaped, crashed): sending
+	// the continuation would spawn a new one nobody asked for.
+	if !s.manager.IsInteractiveRunning(sessionID) {
+		s.finishInteractiveTurn(sessionID, broadcaster)
+		return
+	}
 	rounds, _, _, _ := turn.snapshot()
 	next, ok := s.nextAutoContinue(sessionID, sess, broadcaster, turn.continuationBase, rounds)
 	turn.setContinuations(next)

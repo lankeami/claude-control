@@ -126,7 +126,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 
 	// Teardown managed process if running
 	if s.manager != nil {
-		s.manager.TeardownWithReason(id, 5*time.Second, managed.ShutdownReasonDelete)
+		s.teardownSession(id, 5*time.Second, managed.ShutdownReasonDelete)
 	}
 	s.questionKeyLocks.Delete(id)
 	if err := s.store.DeleteSession(id); err != nil {
