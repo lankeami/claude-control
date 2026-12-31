@@ -143,7 +143,8 @@ type interactiveTurnState struct {
 	// round's text block can arrive before its tool_use entries).
 	// limitGen numbers each hold, so the turnLimitHoldMax timer of a hold
 	// that already ended never fires; limitSince is when it started, and
-	// limitTimer is that timer (stopped when the turn closes).
+	// limitTimer is that timer (stopped by clearHoldLocked whenever the
+	// hold ends).
 	limitPending   bool
 	pendingToolIDs map[string]bool
 	limitMsgID     string
@@ -191,12 +192,7 @@ func (t *interactiveTurnState) close() {
 	}
 	t.closed = true
 	t.closedAt = time.Now()
-	t.limitPending = false
-	t.pendingToolIDs = nil
-	if t.limitTimer != nil {
-		t.limitTimer.Stop()
-		t.limitTimer = nil
-	}
+	t.clearHoldLocked()
 	if t.endedCh != nil {
 		close(t.endedCh)
 	}
@@ -215,8 +211,7 @@ func (t *interactiveTurnState) reset() {
 	t.inputTokens = 0
 	t.outputTokens = 0
 	t.interruptedFor = ""
-	t.limitPending = false
-	t.pendingToolIDs = nil
+	t.clearHoldLocked()
 	t.limitMsgID = ""
 	t.limitToolsSeen = false
 	t.promptEchoed = false
@@ -674,8 +669,7 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 					if len(cur.pendingToolIDs) > 0 {
 						log.Printf("session %s: turn-limit round %s ended with unmatched tool results %v, interrupting", sessionID, cur.limitMsgID, cur.pendingToolIDs)
 					}
-					cur.limitPending = false
-					cur.pendingToolIDs = nil
+					cur.clearHoldLocked()
 					cur.interruptedFor = interruptedTurnLimit
 					shouldInterrupt = true
 				} else {
@@ -1515,12 +1509,22 @@ func (s *Server) labelDismissedToolCall(sessionID string) {
 // running the ESC is still sent, but no harness cause is recorded: there is
 // no rejection to relabel, and a pending "do not retry" cause would be
 // attached to the next, unrelated prompt.
+//
+// The cause is recorded (and a held turn limit dropped) before the ESC, so
+// the rejected tool_result the ESC causes cannot release a held limit; when
+// the ESC fails, both are restored and the turn limit stays in force.
 func (s *Server) harnessInterrupt(sessionID string, cause managed.HarnessCause) error {
-	s.cancelTurnLimitFor(sessionID, cause)
+	undo := s.cancelTurnLimitFor(sessionID, cause)
+	var err error
 	if !s.sessionTurnActive(sessionID) {
-		return s.manager.InterruptInteractive(sessionID)
+		err = s.manager.InterruptInteractive(sessionID)
+	} else {
+		err = s.interruptInteractiveWithCause(sessionID, cause)
 	}
-	return s.interruptInteractiveWithCause(sessionID, cause)
+	if err != nil {
+		undo.restore()
+	}
+	return err
 }
 
 // recordHarnessInterruptEvent persists and broadcasts a harness interrupt.

@@ -30,6 +30,10 @@ import (
 //	  (cancelTurnLimitFor)                                  only for a user-initiated stop
 //	kill / clear / resume / delete     -> false           -> teardown:<reason>
 //	  (abandonInteractiveTurn)
+//	that ESC / teardown fails          restored           restored
+//	  (turnLimitUndo.restore)
+//
+// Every path that drops a hold also stops its timer (clearHoldLocked).
 //
 // Only interruptedFor == max_turns lets a turn auto-continue: the controller
 // turn loop does it for its own turns, continueAfterInternalTurnLimit for a
@@ -166,9 +170,7 @@ func (t *interactiveTurnState) expireLimitHold(gen int) (time.Time, []string, bo
 	for id := range t.pendingToolIDs {
 		ids = append(ids, id)
 	}
-	t.limitPending = false
-	t.pendingToolIDs = nil
-	t.limitTimer = nil
+	t.clearHoldLocked()
 	t.interruptedFor = interruptedTurnLimit
 	return t.limitSince, ids, true
 }
@@ -188,10 +190,77 @@ func (t *interactiveTurnState) resolvePendingTools(ids []string) bool {
 	if len(t.pendingToolIDs) > 0 {
 		return false
 	}
-	t.limitPending = false
-	t.pendingToolIDs = nil
+	t.clearHoldLocked()
 	t.interruptedFor = interruptedTurnLimit
 	return true
+}
+
+// clearHoldLocked drops a held turn-limit ESC and stops its turnLimitHoldMax
+// timer: every path that ends a hold goes through here, so a timer can only
+// fire for a hold that is still pending. t.mu must be held.
+func (t *interactiveTurnState) clearHoldLocked() {
+	t.limitPending = false
+	t.pendingToolIDs = nil
+	if t.limitTimer != nil {
+		t.limitTimer.Stop()
+		t.limitTimer = nil
+	}
+}
+
+// turnLimitUndo is what a controller interrupt or a teardown took off a turn
+// before its ESC or teardown ran (the held limit and the previous
+// interruptedFor), so a failed ESC or teardown can put it back: the model
+// was never interrupted, and the turn limit must stay in force.
+type turnLimitUndo struct {
+	turn            *interactiveTurnState
+	prevWhy, setWhy string
+	pending         bool
+	toolIDs         map[string]bool
+	timer           *time.Timer
+	gen             int
+}
+
+// takeLimitLocked drops the held limit, sets interruptedFor to why and
+// returns how to undo both. t.mu must be held.
+func (t *interactiveTurnState) takeLimitLocked(why string) *turnLimitUndo {
+	u := &turnLimitUndo{
+		turn: t, prevWhy: t.interruptedFor, setWhy: why,
+		pending: t.limitPending, toolIDs: t.pendingToolIDs, timer: t.limitTimer, gen: t.limitGen,
+	}
+	t.clearHoldLocked()
+	t.interruptedFor = why
+	return u
+}
+
+// restore puts back what takeLimitLocked removed: the previous
+// interruptedFor and, for a held limit, the hold with its deadline timer
+// re-armed for the time it had left. Nothing is restored when the turn moved
+// on since (closed, interrupted otherwise, or a new hold). Nil-safe.
+func (u *turnLimitUndo) restore() {
+	if u == nil {
+		return
+	}
+	t := u.turn
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed || t.interruptedFor != u.setWhy || t.limitPending || t.limitGen != u.gen {
+		return
+	}
+	t.interruptedFor = u.prevWhy
+	if !u.pending {
+		return
+	}
+	t.limitPending = true
+	t.pendingToolIDs = u.toolIDs
+	if t.pendingToolIDs == nil {
+		t.pendingToolIDs = make(map[string]bool)
+	}
+	if u.timer != nil {
+		// Reset re-runs an AfterFunc timer's func; expireLimitHold's gen
+		// check still applies.
+		u.timer.Reset(max(turnLimitHoldMax-time.Since(t.limitSince), 0))
+		t.limitTimer = u.timer
+	}
 }
 
 // cancelTurnLimitFor records a controller interrupt other than the turn limit
@@ -202,53 +271,59 @@ func (t *interactiveTurnState) resolvePendingTools(ids []string) bool {
 // ESC or start an auto-continue. A stop someone asked for (stop button,
 // workflow cancel) also replaces a turn-limit ESC already sent ("max_turns"),
 // so the turn loop never auto-continues over it; an automatic cause (workflow
-// timeout) leaves "max_turns" in place.
-func (s *Server) cancelTurnLimitFor(sessionID string, cause managed.HarnessCause) {
+// timeout) leaves "max_turns" in place. The returned undo (nil when nothing
+// changed) restores the turn when the ESC then fails to reach the PTY.
+func (s *Server) cancelTurnLimitFor(sessionID string, cause managed.HarnessCause) *turnLimitUndo {
 	if cause == managed.CauseTurnLimit || cause == managed.CausePermissionTimeout {
-		return
+		return nil
 	}
 	v, ok := s.interactiveTurns.Load(sessionID)
 	if !ok {
-		return
+		return nil
 	}
 	t := v.(*interactiveTurnState)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.limitPending = false
-	t.pendingToolIDs = nil
-	if t.interruptedFor == "" || (t.interruptedFor == interruptedTurnLimit && cause.UserInitiated()) {
-		t.interruptedFor = string(cause)
+	why := t.interruptedFor
+	if why == "" || (why == interruptedTurnLimit && cause.UserInitiated()) {
+		why = string(cause)
 	}
+	return t.takeLimitLocked(why)
 }
 
 // teardownSession tears down a session's process for kill, clear, resume or
 // delete. The current turn is marked torn down first, so no auto-continue
 // (the turn loop's, or a CLI-internal turn's continuation waiting for its
 // turn to end) sends a prompt afterwards: that prompt would spawn a new
-// claude process for a session the user just stopped.
+// claude process for a session the user just stopped. When the teardown
+// fails the process keeps running, so the turn is restored (held limit,
+// interruptedFor). Once it succeeded, a CLI-internal turn is closed, which
+// wakes a continuation waiting on it; a controller turn's loop closes its
+// own turn.
 func (s *Server) teardownSession(sessionID string, timeout time.Duration, reason string) error {
-	s.abandonInteractiveTurn(sessionID, reason)
-	return s.manager.TeardownWithReason(sessionID, timeout, reason)
+	undo := s.abandonInteractiveTurn(sessionID, reason)
+	if err := s.manager.TeardownWithReason(sessionID, timeout, reason); err != nil {
+		undo.restore()
+		return err
+	}
+	if undo != nil && undo.turn.internal {
+		undo.turn.close()
+	}
+	return nil
 }
 
 // abandonInteractiveTurn marks the session's current turn as torn down: it
 // drops a held turn-limit ESC and replaces interruptedFor, so nothing
-// auto-continues it. A CLI-internal turn is also closed, which wakes a
-// continuation waiting on it; a controller turn's loop closes its own turn.
-func (s *Server) abandonInteractiveTurn(sessionID, reason string) {
+// auto-continues it. It returns how to undo that (nil with no turn).
+func (s *Server) abandonInteractiveTurn(sessionID, reason string) *turnLimitUndo {
 	v, ok := s.interactiveTurns.Load(sessionID)
 	if !ok {
-		return
+		return nil
 	}
 	t := v.(*interactiveTurnState)
 	t.mu.Lock()
-	t.limitPending = false
-	t.pendingToolIDs = nil
-	t.interruptedFor = interruptedTeardownPrefix + reason
-	t.mu.Unlock()
-	if t.internal {
-		t.close()
-	}
+	defer t.mu.Unlock()
+	return t.takeLimitLocked(interruptedTeardownPrefix + reason)
 }
 
 // interruptForTurnLimit sends the turn-limit ESC. A controller turn's loop
