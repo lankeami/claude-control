@@ -1256,9 +1256,11 @@ func TestTerminalStopReason(t *testing.T) {
 func TestInternalTurnStopBeforeItsLines(t *testing.T) {
 	e := newInternalTurnEnv(t, 2)
 	e.controllerTurn("start", "ctl-1")
-	internalTurnGrace = 200 * time.Millisecond // restored by newInternalTurnEnv
+	// A wide window, so the hook round trip and both lines below land inside
+	// it even on a loaded or -race runner. Restored by newInternalTurnEnv.
+	internalTurnGrace = time.Second
 	// Let the controller turn's window lapse: what follows is not its late lines.
-	time.Sleep(250 * time.Millisecond)
+	time.Sleep(internalTurnGrace + 100*time.Millisecond)
 
 	e.stopHook()
 	e.mock.EmitTranscriptLine(e.id, roundEntryLine("x-1", "end_turn", textBlock("one")))
@@ -1266,7 +1268,7 @@ func TestInternalTurnStopBeforeItsLines(t *testing.T) {
 	if n := e.mock.InterruptInteractiveCount(); n != 0 {
 		t.Fatalf("a turn that already stopped was interrupted (%d calls)", n)
 	}
-	time.Sleep(250 * time.Millisecond) // a later, separate internal turn
+	time.Sleep(internalTurnGrace + 100*time.Millisecond) // a later, separate internal turn
 	e.mock.EmitTranscriptLine(e.id, roundEntryLine("y-1", "end_turn", textBlock("next")))
 	if n := e.mock.InterruptInteractiveCount(); n != 0 {
 		t.Fatalf("a new internal turn's first round tripped the limit (%d calls): it inherited a stopped turn's count", n)
