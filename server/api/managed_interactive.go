@@ -1262,7 +1262,14 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 	// to resume; and a web prompt that arrives after the claim replaces the
 	// claimed turn, so the final check below backs off instead of
 	// superseding the user's prompt.
+	// The claimed state carries the chain's count from the start: when the
+	// continuation is abandoned it stays in the slot as the finished turn,
+	// and the next CLI-internal turn inherits its count (transcriptTurn).
+	// Starting it at 0 would hand that turn a fresh max_continuations
+	// budget and skip the no-progress rule.
 	claimed := newInteractiveTurnState()
+	claimed.continuationBase = turn.continuationBase
+	claimed.continuations = turn.continuationBase
 	if !s.interactiveTurns.CompareAndSwap(sessionID, turn, claimed) {
 		return
 	}
@@ -1284,15 +1291,15 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 	rounds, _, _, _ := turn.snapshot()
 	next, ok := s.nextAutoContinue(sessionID, sess, broadcaster, turn.continuationBase, rounds)
 	turn.setContinuations(next)
+	claimed.mu.Lock()
+	claimed.continuationBase = next
+	claimed.continuations = next
+	claimed.mu.Unlock()
 	if !ok {
 		abandon()
 		s.finishInteractiveTurn(sessionID, broadcaster)
 		return
 	}
-	claimed.mu.Lock()
-	claimed.continuationBase = next
-	claimed.continuations = next
-	claimed.mu.Unlock()
 	// A web prompt took the slot after the claim: it wins.
 	if !s.interactiveTurns.CompareAndSwap(sessionID, claimed, claimed) {
 		return
