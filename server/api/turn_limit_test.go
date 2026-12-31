@@ -1563,3 +1563,128 @@ func TestTurnLimitHeldReleaseESCFailure(t *testing.T) {
 		})
 	}
 }
+
+// failCause makes every ESC with the given cause fail to reach the PTY.
+func failCause(mock *MockManager, failing managed.HarnessCause) {
+	mock.mu.Lock()
+	defer mock.mu.Unlock()
+	mock.OnInterruptInteractiveWithCause = func(_ string, cause managed.HarnessCause) error {
+		if cause == failing {
+			return fmt.Errorf("pty write failed")
+		}
+		return nil
+	}
+}
+
+// turnLimitState reads the session's current turn's limit fields.
+func turnLimitState(srv *Server, id string) (why string, pending bool, timer bool, closed bool) {
+	v, _ := srv.interactiveTurns.Load(id)
+	turn := v.(*interactiveTurnState)
+	turn.mu.Lock()
+	defer turn.mu.Unlock()
+	return turn.interruptedFor, turn.limitPending, turn.limitTimer != nil, turn.closed
+}
+
+// TestHarnessInterruptESCFailureRestoresTurnLimit (#423 review round 1): a
+// controller interrupt records its cause and drops a held limit before its
+// ESC goes out. When that ESC never reaches the PTY the model was not
+// interrupted, so the turn limit must stay in force: the held ESC (and its
+// deadline) come back, and an un-held turn still stops at max_turns.
+func TestHarnessInterruptESCFailureRestoresTurnLimit(t *testing.T) {
+	t.Run("held limit is restored", func(t *testing.T) {
+		_, mock, id, srv := startLimitTurnS(t, 1)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+		failCause(mock, managed.CauseStopButton)
+		if err := srv.harnessInterrupt(id, managed.CauseStopButton); err == nil {
+			t.Fatal("harnessInterrupt returned nil for a failed ESC")
+		}
+		why, pending, timer, _ := turnLimitState(srv, id)
+		if why != "" || !pending || !timer {
+			t.Fatalf("after a failed stop ESC: interruptedFor=%q limitPending=%v timer=%v, want \"\", true, true", why, pending, timer)
+		}
+		mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-1"))
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want the held turn-limit ESC once the tool returned", c)
+		}
+	})
+	t.Run("max_turns still enforced", func(t *testing.T) {
+		_, mock, id, srv := startLimitTurnS(t, 2)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "end_turn", textBlock("one")))
+		failCause(mock, managed.CauseStopButton)
+		if err := srv.harnessInterrupt(id, managed.CauseStopButton); err == nil {
+			t.Fatal("harnessInterrupt returned nil for a failed ESC")
+		}
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-2", "end_turn", textBlock("two")))
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want a turn-limit ESC at max_turns after a failed stop", c)
+		}
+	})
+}
+
+// TestTeardownFailureRestoresTurn (#423 review round 1): when the teardown
+// fails (resume returns 409 and the process keeps running) the turn was not
+// torn down: its held limit and its interruptedFor come back, and a
+// CLI-internal turn stays open.
+func TestTeardownFailureRestoresTurn(t *testing.T) {
+	t.Run("held limit is restored", func(t *testing.T) {
+		_, mock, id, srv := startLimitTurnS(t, 1)
+		mock.OnTeardown = func(string, time.Duration) error { return fmt.Errorf("process did not exit") }
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+		if err := srv.teardownSession(id, time.Second, managed.ShutdownReasonResume); err == nil {
+			t.Fatal("teardownSession returned nil for a failed teardown")
+		}
+		why, pending, timer, _ := turnLimitState(srv, id)
+		if why != "" || !pending || !timer {
+			t.Fatalf("after a failed teardown: interruptedFor=%q limitPending=%v timer=%v, want \"\", true, true", why, pending, timer)
+		}
+		mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-1"))
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want the held turn-limit ESC once the tool returned", c)
+		}
+	})
+	t.Run("CLI-internal turn stays open", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		e.controllerTurn("start", "ctl-1")
+		e.mock.OnTeardown = func(string, time.Duration) error { return fmt.Errorf("process did not exit") }
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		if err := e.srv.teardownSession(e.id, time.Second, managed.ShutdownReasonResume); err == nil {
+			t.Fatal("teardownSession returned nil for a failed teardown")
+		}
+		why, _, _, closed := turnLimitState(e.srv, e.id)
+		if why != "" || closed {
+			t.Fatalf("after a failed teardown: interruptedFor=%q closed=%v, want \"\", false", why, closed)
+		}
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+		e.stopHook()
+		if got := e.waitContinuations(1); got[0] != 1 {
+			t.Fatalf("continuations = %v, want [1]", got)
+		}
+	})
+}
+
+// TestCancelAndAbandonStopHoldTimer: dropping a held limit also stops its
+// deadline timer, so whether it can fire rests on one rule, not three guards.
+func TestCancelAndAbandonStopHoldTimer(t *testing.T) {
+	drop := map[string]func(s *Server){
+		"cancelTurnLimitFor":     func(s *Server) { s.cancelTurnLimitFor("s1", managed.CauseStopButton) },
+		"abandonInteractiveTurn": func(s *Server) { s.abandonInteractiveTurn("s1", "kill") },
+	}
+	for name, f := range drop {
+		t.Run(name, func(t *testing.T) {
+			s := &Server{}
+			turn := newInteractiveTurnState()
+			turn.limitPending = true
+			var fired atomic.Bool
+			turn.limitTimer = time.AfterFunc(50*time.Millisecond, func() { fired.Store(true) })
+			s.interactiveTurns.Store("s1", turn)
+			f(s)
+			turn.mu.Lock()
+			timer := turn.limitTimer
+			turn.mu.Unlock()
+			if timer != nil {
+				t.Fatal("limitTimer still set after the hold was dropped")
+			}
+			neverWithin(t, 150*time.Millisecond, "hold timer fired after the hold was dropped", fired.Load)
+		})
+	}
+}
