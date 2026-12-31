@@ -374,3 +374,167 @@ func TestLateTranscriptLinesAfterStopStartNoInternalTurn(t *testing.T) {
 		t.Fatalf("late lines caused %d interrupts", n)
 	}
 }
+
+// internalTurnEnv drives CLI-internal turns: a controller prompt that ends,
+// then transcript activity the CLI starts on its own. Its Stop hooks go
+// through the real /hook-event handler, and escStopFallback is long, so a
+// continuation can only come from the Stop hook ending the internal turn.
+type internalTurnEnv struct {
+	t         *testing.T
+	ts        *httptest.Server
+	mock      *MockManager
+	id        string
+	events    <-chan string
+	mu        sync.Mutex
+	continued []int // continuation_count of each auto_continuing event
+}
+
+func newInternalTurnEnv(t *testing.T, maxTurns int) *internalTurnEnv {
+	t.Helper()
+	oldFallback, oldGrace := escStopFallback, internalTurnGrace
+	escStopFallback, internalTurnGrace = 10*time.Second, 0
+	t.Cleanup(func() { escStopFallback, internalTurnGrace = oldFallback, oldGrace })
+
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-internal-"+strings.ReplaceAll(t.Name(), "/", "-"), `["Bash"]`, maxTurns, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &internalTurnEnv{t: t, ts: ts, mock: mock, id: sess.ID}
+	b := mock.GetBroadcaster(sess.ID)
+	raw := b.Subscribe()
+	t.Cleanup(func() { b.Unsubscribe(raw) })
+	events := make(chan string, 256)
+	e.events = events
+	go func() {
+		for msg := range raw {
+			var obj map[string]any
+			if json.Unmarshal([]byte(msg), &obj) == nil && obj["type"] == "auto_continuing" {
+				if n, ok := obj["continuation_count"].(float64); ok {
+					e.mu.Lock()
+					e.continued = append(e.continued, int(n))
+					e.mu.Unlock()
+				}
+			}
+			select {
+			case events <- msg:
+			default:
+			}
+		}
+	}()
+	return e
+}
+
+func (e *internalTurnEnv) continuations() []int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]int{}, e.continued...)
+}
+
+// controllerTurn sends a prompt (or, with prompt "", reuses the turn loop
+// already started) that runs one round and stops.
+func (e *internalTurnEnv) controllerTurn(prompt, msgID string) {
+	e.t.Helper()
+	if prompt != "" {
+		resp, err := sendMessage(e.ts, e.id, prompt)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		resp.Body.Close()
+		waitForTranscriptFn(e.t, e.mock, e.id)
+	}
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine(msgID, "end_turn", textBlock("ok")))
+	e.mock.SignalStop(e.id)
+	waitForDone(e.t, e.events)
+	// "done" is sent just before the turn loop returns; let it close the turn.
+	time.Sleep(100 * time.Millisecond)
+}
+
+func (e *internalTurnEnv) stopHook() {
+	e.t.Helper()
+	resp, err := postHookEvent(e.ts, e.id, `{"event":"stop"}`)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	resp.Body.Close()
+}
+
+func (e *internalTurnEnv) waitPrompts(n int) []string {
+	e.t.Helper()
+	waitUntil(e.t, 2*time.Second, fmt.Sprintf("%d prompts", n), func() bool { return len(e.mock.SentPromptsCopy()) >= n })
+	return e.mock.SentPromptsCopy()
+}
+
+// TestInternalTurnContinuationsAccumulate (#423 review): every CLI-internal
+// turn that hits the limit used to auto-continue at "1/N", so a CLI that
+// keeps starting turns could auto-continue forever. The continuation count
+// must carry across internal-turn chains until a real prompt resets it.
+func TestInternalTurnContinuationsAccumulate(t *testing.T) {
+	e := newInternalTurnEnv(t, 2)
+	e.controllerTurn("start background work", "ctl-1")
+
+	// Internal turn A hits the limit; its Stop hook starts continuation 1.
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("a-1", "end_turn", textBlock("a1")))
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("a-2", "end_turn", textBlock("a2")))
+	if c := e.mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+		t.Fatalf("causes = %v, want [turn_limit]", c)
+	}
+	e.stopHook()
+	if p := e.waitPrompts(2); !strings.Contains(p[1], "Continue where you left off") {
+		t.Fatalf("prompts = %v", p)
+	}
+	e.controllerTurn("", "c1-1") // the continuation finishes
+
+	// Internal turn B hits the limit: this is continuation 2, not 1 again.
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("b-1", "end_turn", textBlock("b1")))
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("b-2", "end_turn", textBlock("b2")))
+	e.stopHook()
+	e.waitPrompts(3)
+	if got := e.continuations(); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("auto_continuing counts = %v, want [1 2]", got)
+	}
+}
+
+// TestInternalTurnLimitEdges covers continueAfterInternalTurnLimit's other
+// paths: a limit round that runs a tool, and a web prompt that takes over
+// before the internal turn's Stop hook.
+func TestInternalTurnLimitEdges(t *testing.T) {
+	t.Run("tool round holds the ESC", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("checking")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "tool_use", textBlock("running the tests")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "tool_use", toolUseBlock("tu-i")))
+		if n := e.mock.InterruptInteractiveCount(); n != 0 {
+			t.Fatalf("internal turn interrupted while its tool ran (%d calls)", n)
+		}
+		e.mock.EmitTranscriptLine(e.id, toolResultTranscriptLine("tu-i"))
+		if c := e.mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit]", c)
+		}
+		e.stopHook()
+		e.waitPrompts(2)
+		if got := e.continuations(); len(got) != 1 || got[0] != 1 {
+			t.Fatalf("auto_continuing counts = %v, want [1]", got)
+		}
+	})
+	t.Run("web prompt takes over", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+		resp, err := sendMessage(e.ts, e.id, "new instructions")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		e.stopHook()
+		time.Sleep(300 * time.Millisecond)
+		if p := e.mock.SentPromptsCopy(); len(p) != 2 || p[1] != "new instructions" {
+			t.Fatalf("prompts = %v, want [start, new instructions] (no continuation over the web prompt)", p)
+		}
+		if got := e.continuations(); len(got) != 0 {
+			t.Fatalf("auto_continuing counts = %v, want none", got)
+		}
+	})
+}
