@@ -633,3 +633,33 @@ func TestSetMaxContinuations(t *testing.T) {
 		t.Fatalf("max_continuations = %d, want 0", got.MaxContinuations)
 	}
 }
+
+func TestSetTurnCount(t *testing.T) {
+	store := newTestStore(t)
+	sess := createManagedSession(t, store, "/tmp/set-turn-count")
+	if err := store.SetTurnCount(sess.ID, 7); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetSession(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TurnCount != 7 {
+		t.Fatalf("turn_count = %d, want 7", got.TurnCount)
+	}
+
+	// A soft-deleted session is left alone.
+	if err := store.DeleteSession(sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetTurnCount(sess.ID, 3); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := store.db.QueryRow(`SELECT turn_count FROM sessions WHERE id = ?`, sess.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 7 {
+		t.Fatalf("soft-deleted session turn_count = %d, want 7 (unchanged)", n)
+	}
+}
