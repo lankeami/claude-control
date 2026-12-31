@@ -449,3 +449,52 @@ func TestStopButtonDuringPendingToolCallRecordsCause(t *testing.T) {
 		})
 	}
 }
+
+// TestStopButtonToolRejectionLabeledAsHarness keeps the end-to-end check
+// TestOneTurnLimitToolCallLabeledAsHarness used to make before the turn-limit
+// ESC started waiting for running tools (#415): a controller ESC that lands
+// while a Bash tool runs (here the stop button) makes the CLI write its "user
+// doesn't want to proceed" rejection, and the next UserPromptSubmit must tell
+// the model the harness did it, not the user.
+func TestStopButtonToolRejectionLabeledAsHarness(t *testing.T) {
+	old := escStopFallback
+	escStopFallback = 200 * time.Millisecond
+	defer func() { escStopFallback = old }()
+
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/harness-stop-reject", `["Bash"]`, 50, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+
+	resp, err := sendMessage(ts, sess.ID, "run the long build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	mock.EmitTranscriptLine(sess.ID, toolUseTranscriptLine("msg_1", "toolu_1"))
+	pressStopButton(t, ts, sess.ID)
+	mock.EmitTranscriptLine(sess.ID, rejectedToolResultLine("toolu_1"))
+	mock.EmitTranscriptLine(sess.ID, `{"type":"user","timestamp":"2026-12-29T00:00:01Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}`)
+
+	if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseStopButton {
+		t.Fatalf("interrupt causes = %v, want [stop_button]", c)
+	}
+	out := postHookEventDecode(t, ts, sess.ID, `{"event":"user_prompt_submit"}`)
+	if out.HookSpecificOutput == nil {
+		t.Fatal("UserPromptSubmit after the stop-button rejection carried no harness context")
+	}
+	ctx := strings.ToLower(out.HookSpecificOutput.AdditionalContext)
+	for _, want := range []string{"claude-controller harness", "stop_button"} {
+		if !strings.Contains(ctx, want) {
+			t.Errorf("additionalContext missing %q: %s", want, out.HookSpecificOutput.AdditionalContext)
+		}
+	}
+	mock.SignalStop(sess.ID)
+	waitForDone(t, ch)
+}
