@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -293,10 +294,18 @@ func toolUseBlock(id string) string {
 // one prompt, returning once the transcript callback is registered.
 func startLimitTurn(t *testing.T, maxTurns int) (*MockManager, string) {
 	t.Helper()
+	_, mock, id, _ := startLimitTurnS(t, maxTurns)
+	return mock, id
+}
+
+// startLimitTurnS is startLimitTurn that also returns the test server and the
+// Server.
+func startLimitTurnS(t *testing.T, maxTurns int) (*httptest.Server, *MockManager, string, *Server) {
+	t.Helper()
 	old := escStopFallback
 	escStopFallback = 200 * time.Millisecond
 	t.Cleanup(func() { escStopFallback = old })
-	ts, store, mock := setupInteractiveTestServer(t)
+	ts, store, mock, srv := setupInteractiveTestServerS(t)
 	sess, err := store.CreateManagedSession("/tmp/int-limit-"+strings.ReplaceAll(t.Name(), "/", "-"), `["Bash"]`, maxTurns, 5.0, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -307,7 +316,7 @@ func startLimitTurn(t *testing.T, maxTurns int) (*MockManager, string) {
 	}
 	resp.Body.Close()
 	waitForTranscriptFn(t, mock, sess.ID)
-	return mock, sess.ID
+	return ts, mock, sess.ID, srv
 }
 
 // TestTurnLimitRoundSplitAcrossEntries (#423 review): the CLI writes one
@@ -1454,4 +1463,98 @@ func TestInternalTurnContinuationSessionGone(t *testing.T) {
 	neverWithin(t, 300*time.Millisecond, "continuation for a deleted session", func() bool {
 		return len(e.mock.SentPromptsCopy()) > 1 || len(e.continuations()) > 0
 	})
+}
+
+// shortHoldMax sets turnLimitHoldMax to 150ms for the test.
+func shortHoldMax(t *testing.T) time.Duration {
+	t.Helper()
+	old := turnLimitHoldMax
+	turnLimitHoldMax = 150 * time.Millisecond
+	t.Cleanup(func() { turnLimitHoldMax = old })
+	return turnLimitHoldMax
+}
+
+// noTurnLimitESC fails if a turn_limit interrupt is sent within d.
+func noTurnLimitESC(t *testing.T, mock *MockManager, d time.Duration) {
+	t.Helper()
+	neverWithin(t, d, "turn-limit ESC from a hold whose turn already ended", func() bool {
+		return slices.Contains(mock.InterruptCausesCopy(), managed.CauseTurnLimit)
+	})
+}
+
+// TestTurnLimitHoldTimerAfterTurnEnds: the turnLimitHoldMax timer of a held
+// ESC must not fire once the held turn ended, or it would interrupt (and
+// auto-continue) whatever turn runs by then, possibly one the user started.
+func TestTurnLimitHoldTimerAfterTurnEnds(t *testing.T) {
+	t.Run("turn ended by its Stop hook", func(t *testing.T) {
+		hold := shortHoldMax(t)
+		_, mock, id, srv := startLimitTurnS(t, 1)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+		mock.SignalStop(id)
+		waitTurnClosed(t, srv, id)
+		noTurnLimitESC(t, mock, 3*hold)
+	})
+	t.Run("turn superseded by a new prompt", func(t *testing.T) {
+		hold := shortHoldMax(t)
+		ts, mock, id, _ := startLimitTurnS(t, 1)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+		resp, err := sendMessage(ts, id, "new instructions")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		noTurnLimitESC(t, mock, 3*hold)
+	})
+	t.Run("CLI-internal turn ended by its Stop hook", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		hold := shortHoldMax(t)
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "tool_use", toolUseBlock("tu-i")))
+		e.stopHook()
+		waitTurnClosed(t, e.srv, e.id)
+		noTurnLimitESC(t, e.mock, 3*hold)
+	})
+}
+
+// TestTurnLimitHeldReleaseESCFailure: when the ESC sent on releasing a held
+// limit fails to reach the PTY, the turn is not a limit stop: interruptedFor
+// is cleared, whichever path released the hold.
+func TestTurnLimitHeldReleaseESCFailure(t *testing.T) {
+	interruptedFor := func(srv *Server, id string) string {
+		v, _ := srv.interactiveTurns.Load(id)
+		_, _, _, why := v.(*interactiveTurnState).snapshot()
+		return why
+	}
+	release := map[string]func(mock *MockManager, id string){
+		"last tool result": func(mock *MockManager, id string) {
+			mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-1"))
+		},
+		"next round": func(mock *MockManager, id string) {
+			mock.EmitTranscriptLine(id, roundEntryLine("msg-2", "end_turn", textBlock("next")))
+		},
+		"hold deadline": func(mock *MockManager, id string) {},
+	}
+	for name, rel := range release {
+		t.Run(name, func(t *testing.T) {
+			shortHoldMax(t)
+			_, mock, id, srv := startLimitTurnS(t, 1)
+			var attempts atomic.Int32
+			mock.mu.Lock()
+			mock.OnInterruptInteractiveWithCause = func(_ string, cause managed.HarnessCause) error {
+				if cause == managed.CauseTurnLimit {
+					attempts.Add(1)
+					return fmt.Errorf("pty write failed")
+				}
+				return nil
+			}
+			mock.mu.Unlock()
+			mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+			rel(mock, id)
+			waitUntil(t, 2*time.Second, "the failed turn-limit ESC", func() bool { return attempts.Load() > 0 })
+			neverWithin(t, 200*time.Millisecond, "interruptedFor left set after a failed ESC", func() bool {
+				return interruptedFor(srv, id) != ""
+			})
+		})
+	}
 }

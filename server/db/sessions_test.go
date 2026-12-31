@@ -632,6 +632,20 @@ func TestSetMaxContinuations(t *testing.T) {
 	if got.MaxContinuations != 0 {
 		t.Fatalf("max_continuations = %d, want 0", got.MaxContinuations)
 	}
+	// A soft-deleted session is left alone.
+	if err := store.DeleteSession(sess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetMaxContinuations(sess.ID, 7); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := store.db.QueryRow(`SELECT max_continuations FROM sessions WHERE id = ?`, sess.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("soft-deleted session max_continuations = %d, want 0 (unchanged)", n)
+	}
 }
 
 func TestSetCompactEveryNContinues(t *testing.T) {
