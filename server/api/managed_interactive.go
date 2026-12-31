@@ -121,6 +121,45 @@ type interactiveTurnState struct {
 	// (one per content block) that share a message ID and repeat the same
 	// usage stats — counting each entry doubles turn counts and token sums.
 	seenMsgIDs map[string]bool
+	// limitPending: the round limit was reached while tools were running.
+	// The ESC is held until every tool_use in pendingToolIDs has its
+	// tool_result, so a running Bash command is never rejected mid-run.
+	limitPending   bool
+	pendingToolIDs map[string]bool
+	// closed: the controller turn loop that owned this state has returned.
+	// Transcript activity after that belongs to a turn started inside the
+	// CLI (e.g. a task notification), which gets its own fresh state.
+	closed bool
+	// internal marks a turn the CLI started on its own; endedCh is closed
+	// when its Stop hook arrives.
+	internal bool
+	endedCh  chan struct{}
+	// continuationBase seeds the turn loop's auto-continue counter (a
+	// continuation started for a CLI-internal turn already used one).
+	continuationBase int
+}
+
+func newInteractiveTurnState() *interactiveTurnState {
+	return &interactiveTurnState{questionCh: make(chan struct{}, 1), unknownCmdCh: make(chan struct{}, 1), promptFailedCh: make(chan struct{}, 1)}
+}
+
+// close marks the turn finished. Idempotent.
+func (t *interactiveTurnState) close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
+	t.closed = true
+	if t.endedCh != nil {
+		close(t.endedCh)
+	}
+}
+
+func (t *interactiveTurnState) isClosed() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.closed
 }
 
 func (t *interactiveTurnState) reset() {
@@ -130,6 +169,8 @@ func (t *interactiveTurnState) reset() {
 	t.inputTokens = 0
 	t.outputTokens = 0
 	t.interruptedFor = ""
+	t.limitPending = false
+	t.pendingToolIDs = nil
 	t.promptEchoed = false
 	t.seenMsgIDs = make(map[string]bool)
 	t.unknownCmd = ""
@@ -390,12 +431,19 @@ func (s *Server) handleSendMessageInteractive(w http.ResponseWriter, sess *db.Se
 // interactive Claude Code process. It mirrors the print-mode flow but derives
 // turn boundaries from Stop hooks and message content from the transcript.
 func (s *Server) sendMessageInteractive(sess *db.Session, message string, imagePaths []string) {
+	s.sendMessageInteractiveFrom(sess, message, imagePaths, 0)
+}
+
+// sendMessageInteractiveFrom is sendMessageInteractive with the auto-continue
+// counter starting at continuationBase.
+func (s *Server) sendMessageInteractiveFrom(sess *db.Session, message string, imagePaths []string, continuationBase int) {
 	sessionID := sess.ID
 	broadcaster := s.manager.GetBroadcaster(sessionID)
 	// Register this message's turn state so the long-lived transcript
 	// callback (registered at spawn, possibly by an earlier message's
 	// goroutine) feeds counters into the current turn.
-	turn := &interactiveTurnState{questionCh: make(chan struct{}, 1), unknownCmdCh: make(chan struct{}, 1), promptFailedCh: make(chan struct{}, 1)}
+	turn := newInteractiveTurnState()
+	turn.continuationBase = continuationBase
 	s.interactiveTurns.Store(sessionID, turn)
 
 	// Cancel any previous turn goroutine for this session.
@@ -480,6 +528,9 @@ func (s *Server) retryAfterSessionIDConflict(sess *db.Session, prompt string, tu
 func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *interactiveTurnState, broadcaster *managed.Broadcaster, attempt int, supersedeCh <-chan struct{}) {
 	sessionID := sess.ID
 	maxTurns := sess.MaxTurns
+	// Once this loop returns, later transcript activity is a turn the CLI
+	// started itself and must get its own round count (#415).
+	defer turn.close()
 	log.Printf("session %s: runInteractiveTurns starting, prompt=%q", sessionID, prompt[:min(len(prompt), 60)])
 
 	// onTranscriptLine runs on the tailer goroutine for the process
@@ -518,11 +569,11 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			extractSessionFiles(line, sessionID, s.store)
 			s.detectWorktreeToolUse(line, sessionID)
 
-			v, ok := s.interactiveTurns.Load(sessionID)
-			if !ok {
+			cur := s.transcriptTurn(sessionID)
+			if cur == nil {
 				return
 			}
-			cur := v.(*interactiveTurnState)
+			toolIDs := extractToolUseIDs(line)
 
 			cur.mu.Lock()
 			if cur.seenMsgIDs == nil {
@@ -544,16 +595,33 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 				}
 			}
 			count := cur.assistantCount
-			alreadyInterrupted := cur.interruptedFor != ""
-			if maxTurns > 0 && count >= maxTurns && !alreadyInterrupted {
-				cur.interruptedFor = "max_turns"
+			shouldInterrupt := false
+			if cur.limitPending {
+				// More content blocks of the round that hit the limit.
+				for _, id := range toolIDs {
+					cur.pendingToolIDs[id] = true
+				}
+			} else if maxTurns > 0 && count >= maxTurns && cur.interruptedFor == "" {
+				if len(toolIDs) == 0 {
+					cur.interruptedFor = "max_turns"
+					shouldInterrupt = true
+				} else {
+					// Tools are about to run: hold the ESC until their
+					// results arrive instead of rejecting them mid-run.
+					cur.limitPending = true
+					cur.pendingToolIDs = make(map[string]bool, len(toolIDs))
+					for _, id := range toolIDs {
+						cur.pendingToolIDs[id] = true
+					}
+				}
 			}
-			shouldInterrupt := cur.interruptedFor == "max_turns" && !alreadyInterrupted
 			cur.mu.Unlock()
 
+			if firstEntry {
+				s.publishTurnCount(sessionID, count, broadcaster)
+			}
 			if shouldInterrupt {
-				log.Printf("session %s: hit max turns (%d), interrupting", sessionID, maxTurns)
-				_ = s.interruptInteractiveWithCause(sessionID, managed.CauseTurnLimit)
+				s.interruptForTurnLimit(sessionID, cur, maxTurns)
 			}
 		case "user":
 			if !hasOnlyTextContent(entry.Message.Content) {
@@ -562,6 +630,12 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 				// A tool_result for the pending question means it was answered
 				// outside the web UI (TUI/terminal) — clear the card and let
 				// the turn loop resume via the WaitForClear channel.
+				if v, ok := s.interactiveTurns.Load(sessionID); ok {
+					cur := v.(*interactiveTurnState)
+					if cur.resolvePendingTools(toolResultIDs(entry.Message.Content)) {
+						s.interruptForTurnLimit(sessionID, cur, maxTurns)
+					}
+				}
 				if pq := s.pendingQuestions.Get(sessionID); pq != nil && hasToolResultFor(entry.Message.Content, pq.ToolUseID) {
 					log.Printf("session %s: pending question %s answered outside the UI, clearing", sessionID, pq.ToolUseID)
 					s.pendingQuestions.Delete(sessionID)
@@ -636,11 +710,13 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 	}
 
 	stopCh := s.manager.StopEvents(sessionID)
-	continuationCount := 0
+	continuationCount := turn.continuationBase
 	currentPrompt := prompt
 
 	for {
 		turn.reset()
+		// Every prompt (and each continuation) gets a fresh round budget.
+		s.publishTurnCount(sessionID, 0, broadcaster)
 		turn.slashCmd = strings.HasPrefix(currentPrompt, "/")
 		// Drain stale stop signals from previous turns
 		for {
@@ -825,11 +901,6 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			broadcaster.Send(string(modEvt))
 		}
 
-		if newCount, err := s.store.IncrementTurnCount(sessionID); err == nil {
-			turnMsg, _ := json.Marshal(map[string]any{"type": "turn_count", "turn_count": newCount})
-			broadcaster.Send(string(turnMsg))
-		}
-
 		if procDied {
 			if proc.ExitCode != 0 && s.retryAfterSessionIDConflict(sess, prompt, turn, broadcaster, proc, attempt, supersedeCh) {
 				return
@@ -918,8 +989,163 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			broadcaster.Send(fmt.Sprintf(`{"type":"compact_complete","continuation_count":%d}`, continuationCount))
 		}
 
-		currentPrompt = "You were interrupted due to turn limits. Continue where you left off."
+		currentPrompt = turnLimitContinuePrompt
 	}
+}
+
+const turnLimitContinuePrompt = "You were interrupted due to turn limits. Continue where you left off."
+
+// publishTurnCount persists and broadcasts the round count of the turn in
+// flight — the same count that enforces max_turns — so the UI's "Turns
+// N/max" is exactly what triggers the limit (#415).
+func (s *Server) publishTurnCount(sessionID string, n int, broadcaster *managed.Broadcaster) {
+	_ = s.store.SetTurnCount(sessionID, n)
+	evt, _ := json.Marshal(map[string]any{"type": "turn_count", "turn_count": n})
+	broadcaster.Send(string(evt))
+}
+
+// transcriptTurn returns the turn state assistant activity should count
+// against. When the controller turn that owned the stored state has finished,
+// the activity is a turn the CLI started itself (a task notification, not a
+// controller prompt): it gets a fresh state instead of piling onto the stale
+// count of the previous prompt.
+func (s *Server) transcriptTurn(sessionID string) *interactiveTurnState {
+	v, ok := s.interactiveTurns.Load(sessionID)
+	if !ok {
+		return nil
+	}
+	cur := v.(*interactiveTurnState)
+	if !cur.isClosed() {
+		return cur
+	}
+	nt := newInteractiveTurnState()
+	nt.internal = true
+	nt.endedCh = make(chan struct{})
+	if s.interactiveTurns.CompareAndSwap(sessionID, cur, nt) {
+		log.Printf("session %s: CLI-internal turn started, tracking its rounds separately", sessionID)
+		return nt
+	}
+	if v, ok := s.interactiveTurns.Load(sessionID); ok {
+		return v.(*interactiveTurnState)
+	}
+	return nil
+}
+
+// endCLIInternalTurn handles a Stop hook for a turn the CLI started itself.
+// Controller turns are ended by their turn loop, so they are left alone.
+func (s *Server) endCLIInternalTurn(sessionID string) {
+	if v, ok := s.interactiveTurns.Load(sessionID); ok {
+		if t := v.(*interactiveTurnState); t.internal {
+			t.close()
+		}
+	}
+}
+
+// resolvePendingTools records tool results while a turn-limit ESC is held.
+// It returns true once the last pending tool finished and the ESC should be
+// sent now.
+func (t *interactiveTurnState) resolvePendingTools(ids []string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.limitPending || t.interruptedFor != "" {
+		return false
+	}
+	for _, id := range ids {
+		delete(t.pendingToolIDs, id)
+	}
+	if len(t.pendingToolIDs) > 0 {
+		return false
+	}
+	t.limitPending = false
+	t.pendingToolIDs = nil
+	t.interruptedFor = "max_turns"
+	return true
+}
+
+// interruptForTurnLimit sends the turn-limit ESC. A controller turn's loop
+// then auto-continues; a CLI-internal turn has no loop, so the continuation
+// is started here.
+func (s *Server) interruptForTurnLimit(sessionID string, turn *interactiveTurnState, maxTurns int) {
+	log.Printf("session %s: hit max turns (%d), interrupting", sessionID, maxTurns)
+	_ = s.interruptInteractiveWithCause(sessionID, managed.CauseTurnLimit)
+	if turn.internal {
+		SafeGo("internal-turn-continue:"+sessionID, func() {
+			s.continueAfterInternalTurnLimit(sessionID, turn)
+		})
+	}
+}
+
+// continueAfterInternalTurnLimit waits for a CLI-internal turn interrupted by
+// the turn limit to end, then auto-continues it through the normal turn loop
+// (which also owns compaction and the continuation cap).
+func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interactiveTurnState) {
+	select {
+	case <-turn.endedCh:
+	case <-time.After(escStopFallback):
+	}
+	turn.close()
+	// A controller prompt or a new CLI turn took over — nothing to resume.
+	if v, ok := s.interactiveTurns.Load(sessionID); !ok || v.(*interactiveTurnState) != turn {
+		return
+	}
+	sess, err := s.store.GetSession(sessionID)
+	if err != nil || sess == nil {
+		return
+	}
+	broadcaster := s.manager.GetBroadcaster(sessionID)
+	if sess.MaxContinuations <= 0 {
+		return
+	}
+	broadcaster.Send(fmt.Sprintf(`{"type":"auto_continuing","continuation_count":1,"max_continuations":%d}`, sess.MaxContinuations))
+	_, _ = s.store.CreateMessage(sessionID, "system",
+		fmt.Sprintf("Auto-continuing (1/%d)...", sess.MaxContinuations), 0)
+	_ = s.store.UpdateActivityState(sessionID, "working")
+	s.sendMessageInteractiveFrom(sess, turnLimitContinuePrompt, nil, 1)
+}
+
+// extractToolUseIDs returns the ids of tool_use blocks in an assistant entry.
+func extractToolUseIDs(line string) []string {
+	var msg struct {
+		Message struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal([]byte(line), &msg) != nil {
+		return nil
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+	}
+	if json.Unmarshal(msg.Message.Content, &blocks) != nil {
+		return nil
+	}
+	var ids []string
+	for _, b := range blocks {
+		if b.Type == "tool_use" && b.ID != "" {
+			ids = append(ids, b.ID)
+		}
+	}
+	return ids
+}
+
+// toolResultIDs returns the tool_use_ids answered by a user entry's
+// tool_result blocks.
+func toolResultIDs(content json.RawMessage) []string {
+	var blocks []struct {
+		Type      string `json:"type"`
+		ToolUseID string `json:"tool_use_id"`
+	}
+	if json.Unmarshal(content, &blocks) != nil {
+		return nil
+	}
+	var ids []string
+	for _, b := range blocks {
+		if b.Type == "tool_result" && b.ToolUseID != "" {
+			ids = append(ids, b.ToolUseID)
+		}
+	}
+	return ids
 }
 
 // emitNarration broadcasts and persists narration events extracted from an

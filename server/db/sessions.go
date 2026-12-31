@@ -252,6 +252,14 @@ func (s *Store) IncrementTurnCount(id string) (int, error) {
 	return count, err
 }
 
+// SetTurnCount stores the model rounds used by the turn in flight. For
+// interactive sessions this is the same count that enforces max_turns, so
+// the UI's "Turns N/max" matches what triggers the limit (#415).
+func (s *Store) SetTurnCount(id string, n int) error {
+	_, err := s.db.Exec(`UPDATE sessions SET turn_count = ? WHERE id = ? AND deleted_at IS NULL`, n, id)
+	return err
+}
+
 func (s *Store) ResetTurnCount(id string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET turn_count = 0 WHERE id = ? AND deleted_at IS NULL`, id)
 	return err
