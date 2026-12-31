@@ -264,8 +264,9 @@ type interactiveTranscriptEntry struct {
 	Message     struct {
 		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
-		// StopReason is the round's final stop_reason, repeated on every
-		// content-block entry of the round ("tool_use" when tools follow).
+		// StopReason is the round's final stop_reason, usually repeated on
+		// every content-block entry of the round ("tool_use" when tools
+		// follow); it can be null on a streamed block before the last one.
 		StopReason string `json:"stop_reason"`
 		Usage      struct {
 			InputTokens  int `json:"input_tokens"`
@@ -647,13 +648,16 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 					}
 				}
 			} else if maxTurns > 0 && count >= maxTurns && cur.interruptedFor == "" {
-				if len(toolIDs) == 0 && entry.Message.StopReason != "tool_use" {
+				if len(toolIDs) == 0 && terminalStopReason(entry.Message.StopReason) {
 					cur.interruptedFor = "max_turns"
 					shouldInterrupt = true
 				} else {
 					// Tools are about to run (this entry or a later block
-					// of the same round): hold the ESC until their results
-					// arrive instead of rejecting them mid-run.
+					// of the same round), or the round may still call one
+					// (stop_reason tool_use, or null on a streamed block):
+					// hold the ESC until their results arrive instead of
+					// rejecting them mid-run. A round that turns out to be
+					// text-only ends the turn through the Stop hook anyway.
 					cur.limitPending = true
 					cur.limitMsgID = entry.Message.ID
 					cur.limitToolsSeen = len(toolIDs) > 0
@@ -1124,6 +1128,16 @@ func (s *Server) endCLIInternalTurn(sessionID string) {
 			t.close()
 		}
 	}
+}
+
+// terminalStopReason reports whether a round's stop_reason proves it calls
+// no tool. tool_use, pause_turn and an empty (null) value do not.
+func terminalStopReason(r string) bool {
+	switch r {
+	case "end_turn", "max_tokens", "stop_sequence", "refusal":
+		return true
+	}
+	return false
 }
 
 // resolvePendingTools records tool results while a turn-limit ESC is held.

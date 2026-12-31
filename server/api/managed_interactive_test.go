@@ -38,14 +38,14 @@ func waitForTranscriptFn(t *testing.T, mock *MockManager, sessionID string) {
 }
 
 func assistantTranscriptLine(text string, in, out int) string {
-	return fmt.Sprintf(`{"type":"assistant","timestamp":"2026-06-12T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":%q}],"usage":{"input_tokens":%d,"output_tokens":%d}}}`, text, in, out)
+	return fmt.Sprintf(`{"type":"assistant","timestamp":"2026-06-12T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":%q}],"stop_reason":"end_turn","usage":{"input_tokens":%d,"output_tokens":%d}}}`, text, in, out)
 }
 
 // assistantTranscriptLineWithID mimics real transcripts, where one API
 // response is split into multiple JSONL entries (one per content block) that
 // all share the same message ID and repeat the same usage stats.
 func assistantTranscriptLineWithID(msgID, text string, in, out int) string {
-	return fmt.Sprintf(`{"type":"assistant","timestamp":"2026-06-12T00:00:00Z","message":{"id":%q,"role":"assistant","content":[{"type":"text","text":%q}],"usage":{"input_tokens":%d,"output_tokens":%d}}}`, msgID, text, in, out)
+	return fmt.Sprintf(`{"type":"assistant","timestamp":"2026-06-12T00:00:00Z","message":{"id":%q,"role":"assistant","content":[{"type":"text","text":%q}],"stop_reason":"end_turn","usage":{"input_tokens":%d,"output_tokens":%d}}}`, msgID, text, in, out)
 }
 
 func TestInteractiveTurnTouchesActivityWhileWaiting(t *testing.T) {
