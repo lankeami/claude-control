@@ -1303,10 +1303,21 @@ func (s *Server) abandonInteractiveTurn(sessionID, reason string) {
 
 // interruptForTurnLimit sends the turn-limit ESC. A controller turn's loop
 // then auto-continues; a CLI-internal turn has no loop, so the continuation
-// is started here.
+// is started here. When the ESC never reaches the PTY the model was not
+// interrupted: the limit stop is undone (interruptedFor cleared) so the
+// turn's natural end is not auto-continued with "You were interrupted due
+// to turn limits".
 func (s *Server) interruptForTurnLimit(sessionID string, turn *interactiveTurnState, maxTurns int) {
 	log.Printf("session %s: hit max turns (%d), interrupting", sessionID, maxTurns)
-	_ = s.interruptInteractiveWithCause(sessionID, managed.CauseTurnLimit)
+	if err := s.interruptInteractiveWithCause(sessionID, managed.CauseTurnLimit); err != nil {
+		log.Printf("session %s: turn-limit interrupt failed: %v; not treating the turn as a limit stop", sessionID, err)
+		turn.mu.Lock()
+		if turn.interruptedFor == interruptedTurnLimit {
+			turn.interruptedFor = ""
+		}
+		turn.mu.Unlock()
+		return
+	}
 	if turn.internal {
 		SafeGo("internal-turn-continue:"+sessionID, func() {
 			s.continueAfterInternalTurnLimit(sessionID, turn)
