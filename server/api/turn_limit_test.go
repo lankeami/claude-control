@@ -1483,43 +1483,170 @@ func noTurnLimitESC(t *testing.T, mock *MockManager, d time.Duration) {
 	})
 }
 
+// assertHoldDropped checks that a held turn-limit ESC is gone from a turn
+// that ended: no pending hold, its timer stopped, and expireLimitHold for that
+// hold refuses to fire. No real-time wait, so it cannot race the timer.
+func assertHoldDropped(t *testing.T, held *interactiveTurnState) {
+	t.Helper()
+	held.mu.Lock()
+	pending, timer, gen := held.limitPending, held.limitTimer, held.limitGen
+	held.mu.Unlock()
+	if gen == 0 {
+		t.Fatal("the turn never held the limit")
+	}
+	if pending || timer != nil {
+		t.Fatalf("ended turn still holds the limit (pending=%v, timer=%v)", pending, timer != nil)
+	}
+	if _, _, ok := held.expireLimitHold(gen); ok {
+		t.Fatal("expireLimitHold fired for a turn that already ended")
+	}
+}
+
+// currentTurn returns the session's registered turn state.
+func currentTurn(t *testing.T, srv *Server, id string) *interactiveTurnState {
+	t.Helper()
+	v, ok := srv.interactiveTurns.Load(id)
+	if !ok {
+		t.Fatal("no turn registered")
+	}
+	return v.(*interactiveTurnState)
+}
+
 // TestTurnLimitHoldTimerAfterTurnEnds: the turnLimitHoldMax timer of a held
 // ESC must not fire once the held turn ended, or it would interrupt (and
 // auto-continue) whatever turn runs by then, possibly one the user started.
 func TestTurnLimitHoldTimerAfterTurnEnds(t *testing.T) {
 	t.Run("turn ended by its Stop hook", func(t *testing.T) {
-		hold := shortHoldMax(t)
 		_, mock, id, srv := startLimitTurnS(t, 1)
 		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+		held := currentTurn(t, srv, id)
 		mock.SignalStop(id)
-		waitTurnClosed(t, srv, id)
-		noTurnLimitESC(t, mock, 3*hold)
+		waitUntil(t, 2*time.Second, "turn closed", held.isClosed)
+		assertHoldDropped(t, held)
 	})
 	// The web API refuses a prompt while a turn runs (409), but controller
 	// paths (workflow messages) start a new turn that supersedes it.
 	t.Run("turn superseded by a new turn", func(t *testing.T) {
-		hold := shortHoldMax(t)
 		_, mock, id, srv := startLimitTurnS(t, 1)
 		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
-		v, _ := srv.interactiveTurns.Load(id)
-		held := v.(*interactiveTurnState)
+		held := currentTurn(t, srv, id)
 		sess, err := srv.store.GetSession(id)
 		if err != nil {
 			t.Fatal(err)
 		}
 		srv.sendMessageInteractive(sess, "new instructions", nil)
 		waitUntil(t, 2*time.Second, "superseded turn closed", held.isClosed)
-		noTurnLimitESC(t, mock, 3*hold)
+		assertHoldDropped(t, held)
 	})
 	t.Run("CLI-internal turn ended by its Stop hook", func(t *testing.T) {
 		e := newInternalTurnEnv(t, 2)
-		hold := shortHoldMax(t)
 		e.controllerTurn("start", "ctl-1")
 		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
 		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "tool_use", toolUseBlock("tu-i")))
+		held := currentTurn(t, e.srv, e.id)
 		e.stopHook()
-		waitTurnClosed(t, e.srv, e.id)
-		noTurnLimitESC(t, e.mock, 3*hold)
+		waitUntil(t, 2*time.Second, "internal turn closed", held.isClosed)
+		assertHoldDropped(t, held)
+	})
+	// A new prompt replaces a CLI-internal turn that holds the limit. No
+	// turn loop owns that turn, so the new prompt must close it: its tool
+	// results now count against the new turn, and its hold would otherwise
+	// fire into the user's turn once turnLimitHoldMax passed.
+	t.Run("CLI-internal turn superseded by a new prompt", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		e.controllerTurn("start", "ctl-1")
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "tool_use", toolUseBlock("tu-i")))
+		held := currentTurn(t, e.srv, e.id)
+		if !held.internal {
+			t.Fatal("expected a CLI-internal turn")
+		}
+		sess, err := e.srv.store.GetSession(e.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.srv.sendMessageInteractive(sess, "new instructions", nil)
+		if !held.isClosed() {
+			t.Fatal("the replaced CLI-internal turn was left open")
+		}
+		assertHoldDropped(t, held)
+	})
+}
+
+// TestTurnLimitUndoRestore: restore puts a taken hold back only when the turn
+// has not moved on since; otherwise it changes nothing.
+func TestTurnLimitUndoRestore(t *testing.T) {
+	cases := []struct {
+		name     string
+		moveOn   func(t *interactiveTurnState)
+		restored bool
+	}{
+		{"turn unchanged", func(*interactiveTurnState) {}, true},
+		{"turn closed", func(t *interactiveTurnState) { t.closed = true }, false},
+		{"interrupted otherwise", func(t *interactiveTurnState) { t.interruptedFor = string(managed.CauseWorkflowTimeout) }, false},
+		{"a new hold started", func(t *interactiveTurnState) { t.limitPending = true; t.pendingToolIDs = map[string]bool{"tu-new": true} }, false},
+		{"hold generation changed", func(t *interactiveTurnState) { t.limitGen++ }, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			turn := newInteractiveTurnState()
+			turn.limitPending = true
+			turn.pendingToolIDs = map[string]bool{"tu-1": true}
+			turn.limitGen = 1
+			turn.limitSince = time.Now()
+			turn.mu.Lock()
+			u := turn.takeLimitLocked(string(managed.CauseStopButton))
+			turn.mu.Unlock()
+
+			turn.mu.Lock()
+			c.moveOn(turn)
+			before := turn.interruptedFor
+			turn.mu.Unlock()
+			u.restore()
+
+			turn.mu.Lock()
+			defer turn.mu.Unlock()
+			if c.restored {
+				if turn.interruptedFor != "" || !turn.limitPending || !turn.pendingToolIDs["tu-1"] {
+					t.Fatalf("not restored: interruptedFor=%q pending=%v tools=%v", turn.interruptedFor, turn.limitPending, turn.pendingToolIDs)
+				}
+				return
+			}
+			if turn.interruptedFor != before || turn.pendingToolIDs["tu-1"] {
+				t.Fatalf("restore changed a turn that moved on: interruptedFor=%q (was %q) tools=%v", turn.interruptedFor, before, turn.pendingToolIDs)
+			}
+		})
+	}
+}
+
+// TestTurnLimitRestoredHoldDeadlineFires: a Stop press takes a held limit,
+// its ESC fails, and the hold is restored. The restored hold keeps its
+// turnLimitHoldMax deadline: with no tool_result ever arriving, the
+// turn-limit ESC is still sent.
+func TestTurnLimitRestoredHoldDeadlineFires(t *testing.T) {
+	shortHoldMax(t)
+	_, mock, id, srv := startLimitTurnS(t, 1)
+	mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-hung")))
+	mock.mu.Lock()
+	mock.OnInterruptInteractiveWithCause = func(_ string, cause managed.HarnessCause) error {
+		if cause == managed.CauseStopButton {
+			return fmt.Errorf("pty write failed")
+		}
+		return nil
+	}
+	mock.mu.Unlock()
+	if err := srv.harnessInterrupt(id, managed.CauseStopButton); err == nil {
+		t.Fatal("stop-button ESC should have failed")
+	}
+	held := currentTurn(t, srv, id)
+	held.mu.Lock()
+	pending := held.limitPending
+	held.mu.Unlock()
+	if !pending {
+		t.Fatal("the failed stop did not restore the held limit")
+	}
+	waitUntil(t, 2*time.Second, "turn-limit ESC from the restored hold deadline", func() bool {
+		return slices.Contains(mock.InterruptCausesCopy(), managed.CauseTurnLimit)
 	})
 }
 
