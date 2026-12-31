@@ -324,3 +324,49 @@ func TestTurnLimitRoundSplitAcrossEntries(t *testing.T) {
 		}
 	})
 }
+
+// TestLateTranscriptLinesAfterStopStartNoInternalTurn (#423 review): the
+// poll-based tailer can deliver a controller turn's last entries after its
+// Stop hook ended the turn loop. Those lines (another content block of an
+// already counted round, or a round the tailer read late) belong to the
+// finished turn: they must not start a phantom CLI-internal turn that
+// overwrites the UI's turn count or trips the limit.
+func TestLateTranscriptLinesAfterStopStartNoInternalTurn(t *testing.T) {
+	ts, store, mock := setupInteractiveTestServer(t)
+	sess, err := store.CreateManagedSession("/tmp/int-late-lines", `["Bash"]`, 3, 5.0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := mock.GetBroadcaster(sess.ID)
+	ch := b.Subscribe()
+	defer b.Unsubscribe(ch)
+
+	resp, err := sendMessage(ts, sess.ID, "two rounds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, mock, sess.ID)
+
+	mock.EmitTranscriptLine(sess.ID, roundEntryLine("ctl-1", "end_turn", textBlock("one")))
+	mock.EmitTranscriptLine(sess.ID, roundEntryLine("ctl-2", "end_turn", textBlock("two")))
+	mock.SignalStop(sess.ID)
+	waitForDone(t, ch)
+	// "done" is sent just before the turn loop returns; let it close the turn.
+	time.Sleep(100 * time.Millisecond)
+
+	// Late lines from the finished turn.
+	mock.EmitTranscriptLine(sess.ID, roundEntryLine("ctl-2", "end_turn", textBlock("two, second block")))
+	got, err := store.GetSession(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TurnCount != 2 {
+		t.Fatalf("turn_count = %d after a late block of ctl-2, want 2 (it started a phantom CLI-internal turn)", got.TurnCount)
+	}
+	mock.EmitTranscriptLine(sess.ID, roundEntryLine("ctl-3", "end_turn", textBlock("read late")))
+	mock.EmitTranscriptLine(sess.ID, roundEntryLine("ctl-4", "end_turn", textBlock("read late too")))
+	if n := mock.InterruptInteractiveCount(); n != 0 {
+		t.Fatalf("late lines caused %d interrupts", n)
+	}
+}
