@@ -1457,6 +1457,61 @@ func (s *Server) finishInteractiveTurn(sessionID string, broadcaster *managed.Br
 	broadcaster.Send(`{"type":"done","exit_code":0}`)
 }
 
+// controllerTurnActive reports whether a controller turn loop
+// (runInteractiveTurns) currently owns the session's activity state: the
+// registered turn is neither CLI-internal nor closed. Without one, nothing
+// will move a "working" state back to "waiting" at the next turn boundary.
+func (s *Server) controllerTurnActive(sessionID string) bool {
+	v, ok := s.interactiveTurns.Load(sessionID)
+	if !ok {
+		return false
+	}
+	t := v.(*interactiveTurnState)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return !t.internal && !t.closed
+}
+
+// resumedActivityState is the state a session returns to once a relayed
+// permission request is resolved: "working" when a controller turn loop
+// owns the session (it settles the state at turn end), otherwise "waiting".
+// A request relayed from a CLI-internal turn (a ScheduleWakeup wake, a task
+// notification) has no loop, so "working" there would never be cleared.
+func (s *Server) resumedActivityState(sessionID string) string {
+	if s.controllerTurnActive(sessionID) {
+		return "working"
+	}
+	return "waiting"
+}
+
+// settleOrphanedActivityState returns a session to "waiting" when its state
+// says a turn is running ("working" or "input_needed") but no controller
+// turn loop owns it and no permission request or question is pending. Such
+// a state would block every web message with a 409 and make the Stop button
+// a no-op, since the idle CLI ignores ESC and sends no Stop hook. Called on
+// Stop hooks and after the Stop button's fallback.
+func (s *Server) settleOrphanedActivityState(sessionID string) {
+	if s.controllerTurnActive(sessionID) {
+		return
+	}
+	if s.permissions != nil && s.permissions.Get(sessionID) != nil {
+		return
+	}
+	if s.pendingQuestions != nil && s.pendingQuestions.Get(sessionID) != nil {
+		return
+	}
+	sess, err := s.store.GetSession(sessionID)
+	if err != nil || sess == nil {
+		return
+	}
+	if sess.ActivityState != "working" && sess.ActivityState != "input_needed" {
+		return
+	}
+	log.Printf("session %s: activity_state %q with no controller turn running, resetting to 'waiting'", sessionID, sess.ActivityState)
+	_ = s.store.UpdateActivityState(sessionID, "waiting")
+	s.manager.GetBroadcaster(sessionID).Send(`{"type":"done","exit_code":0}`)
+}
+
 // interruptInteractiveWithCause sends a controller-originated (harness)
 // interrupt and, once it reached the session, records it: a persisted
 // harness_interrupt message plus a {"type":"harness_interrupt","cause":...}

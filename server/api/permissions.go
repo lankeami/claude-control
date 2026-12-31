@@ -159,7 +159,7 @@ func (s *Server) handlePermissionRequest(w http.ResponseWriter, r *http.Request)
 			}
 			return
 		}
-		_ = s.store.UpdateActivityState(sessionID, "working")
+		_ = s.store.UpdateActivityState(sessionID, s.resumedActivityState(sessionID))
 		// The controller, not the user, denied this tool call: show it in
 		// the web UI as a harness notice. No ESC is sent and no pending
 		// UserPromptSubmit cause is set, since the deny message the hook
@@ -212,7 +212,7 @@ func (s *Server) handlePermissionRespond(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "no pending permission request", http.StatusNotFound)
 		return
 	}
-	_ = s.store.UpdateActivityState(sessionID, "working")
+	_ = s.store.UpdateActivityState(sessionID, s.resumedActivityState(sessionID))
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})

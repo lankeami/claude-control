@@ -672,6 +672,7 @@ func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request) {
 		SafeGo("interrupt-fallback:"+sessionID, func() {
 			time.Sleep(escStopFallback)
 			s.manager.SignalStop(sessionID)
+			s.settleOrphanedActivityState(sessionID)
 		})
 	} else if err := s.manager.Interrupt(sessionID); err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)

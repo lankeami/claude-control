@@ -61,6 +61,9 @@ func (s *Server) handleHookEvent(w http.ResponseWriter, r *http.Request) {
 		// interrupt cause is left for the next UserPromptSubmit.
 		s.manager.SignalStop(sessionID)
 		s.endCLIInternalTurn(sessionID)
+		// A turn loop consumes the Stop and settles the state itself; with
+		// none, an orphaned "working" state is cleared here.
+		s.settleOrphanedActivityState(sessionID)
 	case "user_prompt_submit":
 		// Label a pending controller-originated interrupt for the model so
 		// the CLI's "user does not want to proceed" text is not read as a
