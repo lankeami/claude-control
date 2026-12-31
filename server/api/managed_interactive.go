@@ -476,8 +476,19 @@ func (s *Server) sendMessageInteractiveFrom(sess *db.Session, message string, im
 	turn := newInteractiveTurnState()
 	turn.continuationBase = continuationBase
 	turn.continuations = continuationBase
+	mu := s.turnStartLock(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
 	s.interactiveTurns.Store(sessionID, turn)
 	s.startInteractiveTurn(sess, message, imagePaths, turn)
+}
+
+// turnStartLock returns the per-session mutex held while a turn is
+// registered in s.interactiveTurns and started (startInteractiveTurn returns
+// once its goroutine is spawned).
+func (s *Server) turnStartLock(sessionID string) *sync.Mutex {
+	v, _ := s.turnStartLocks.LoadOrStore(sessionID, &sync.Mutex{})
+	return v.(*sync.Mutex)
 }
 
 // startInteractiveTurn runs one turn whose state is already registered in
@@ -1303,11 +1314,17 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 		s.finishInteractiveTurn(sessionID, broadcaster)
 		return
 	}
-	// A web prompt took the slot after the claim: it wins.
+	_ = s.store.UpdateActivityState(sessionID, "working")
+	// A web prompt took the slot after the claim: it wins. The check and the
+	// start hold the session's turn-start lock, so a web prompt arriving now
+	// registers after this turn started and supersedes it, never in between
+	// (where this start would cancel the user's turn goroutine).
+	mu := s.turnStartLock(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
 	if !s.interactiveTurns.CompareAndSwap(sessionID, claimed, claimed) {
 		return
 	}
-	_ = s.store.UpdateActivityState(sessionID, "working")
 	if h := s.continueHooks.beforeStart; h != nil {
 		h()
 	}

@@ -59,6 +59,10 @@ type Server struct {
 	// questionKeyLocks maps sessionID -> *sync.Mutex serializing the
 	// AskUserQuestion keystroke sequence per session.
 	questionKeyLocks sync.Map
+	// turnStartLocks maps sessionID -> *sync.Mutex serializing turn
+	// registration and start, so a web prompt and an internal-turn
+	// continuation never interleave between registering a turn and starting it.
+	turnStartLocks sync.Map
 	// continueHooks are test seams in continueAfterInternalTurnLimit, nil
 	// outside tests: afterClaim runs right after the continuation claims the
 	// turn slot, beforeStart right before it starts the continuation turn.

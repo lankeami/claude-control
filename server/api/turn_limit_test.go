@@ -650,6 +650,12 @@ func TestInternalTurnLimitEdges(t *testing.T) {
 		hookDone := make(chan struct{})
 		e.srv.continueHooks.beforeStart = func() {
 			defer close(hookDone)
+			// The continuation already marked the session working, which
+			// turns away a request that reads the state from now on. This one
+			// read it just before, so it goes on to register its turn.
+			if err := e.store().UpdateActivityState(e.id, "waiting"); err != nil {
+				t.Error(err)
+			}
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
@@ -659,6 +665,9 @@ func TestInternalTurnLimitEdges(t *testing.T) {
 					return
 				}
 				resp.Body.Close()
+				if resp.StatusCode != http.StatusOK {
+					t.Errorf("web prompt status = %d, want 200", resp.StatusCode)
+				}
 			}()
 			select {
 			case <-done:
