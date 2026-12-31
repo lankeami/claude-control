@@ -279,10 +279,15 @@ func TestTurnLimitStopButtonCancelsHeldLimit(t *testing.T) {
 }
 
 // roundEntryLine is one content-block entry of a model round as the CLI
-// writes it: entries of one round share the message ID and carry the
-// round's final stop_reason.
+// writes it: entries of one round share the message ID and usually carry the
+// round's final stop_reason. stopReason "" writes "stop_reason":null, as the
+// CLI can on a streamed block that precedes the round's last one.
 func roundEntryLine(msgID, stopReason, block string) string {
-	return fmt.Sprintf(`{"type":"assistant","timestamp":"2026-06-12T00:00:00Z","message":{"id":%q,"role":"assistant","content":[%s],"stop_reason":%q,"usage":{"input_tokens":1,"output_tokens":1}}}`, msgID, block, stopReason)
+	sr := "null"
+	if stopReason != "" {
+		sr = fmt.Sprintf("%q", stopReason)
+	}
+	return fmt.Sprintf(`{"type":"assistant","timestamp":"2026-06-12T00:00:00Z","message":{"id":%q,"role":"assistant","content":[%s],"stop_reason":%s,"usage":{"input_tokens":1,"output_tokens":1}}}`, msgID, block, sr)
 }
 
 func textBlock(text string) string { return fmt.Sprintf(`{"type":"text","text":%q}`, text) }
@@ -321,6 +326,21 @@ func TestTurnLimitRoundSplitAcrossEntries(t *testing.T) {
 	t.Run("text then tool_use", func(t *testing.T) {
 		mock, id := startLimitTurn(t, 1)
 		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", textBlock("Building now.")))
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+		if n := mock.InterruptInteractiveCount(); n != 0 {
+			t.Fatalf("interrupted before the round's tool ran (%d calls)", n)
+		}
+		mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-1"))
+		if c := mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+			t.Fatalf("causes = %v, want [turn_limit] once the tool result is in", c)
+		}
+	})
+	// The CLI can write stop_reason null on the streamed text block before
+	// the tool_use (review round 1): only a terminal stop_reason proves the
+	// round runs no tool, so a null one must hold the ESC too.
+	t.Run("text with null stop_reason then tool_use", func(t *testing.T) {
+		mock, id := startLimitTurn(t, 1)
+		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "", textBlock("Building now.")))
 		mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
 		if n := mock.InterruptInteractiveCount(); n != 0 {
 			t.Fatalf("interrupted before the round's tool ran (%d calls)", n)
