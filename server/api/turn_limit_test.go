@@ -1381,3 +1381,29 @@ func TestTurnLimitHoldDeadlineAfterRelease(t *testing.T) {
 		return mock.InterruptInteractiveCount() > 1
 	})
 }
+
+// TestTurnCountNeverExceedsMaxTurns: when the next model round releases a
+// held limit, that round is already counted. The published turn_count must
+// still read max_turns ("Turns 1/1"), not max+1.
+func TestTurnCountNeverExceedsMaxTurns(t *testing.T) {
+	e := newInternalTurnEnv(t, 1)
+	resp, err := sendMessage(e.ts, e.id, "do the work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForTranscriptFn(t, e.mock, e.id)
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+	e.mock.EmitTranscriptLine(e.id, toolResultTranscriptLine("tu-unrelated"))
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("msg-2", "tool_use", toolUseBlock("tu-2")))
+	if c := e.mock.InterruptCausesCopy(); len(c) != 1 || c[0] != managed.CauseTurnLimit {
+		t.Fatalf("causes = %v, want [turn_limit] when the next round starts", c)
+	}
+	sess, err := e.st.GetSession(e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.TurnCount != 1 {
+		t.Fatalf("turn_count = %d, want 1 (max_turns)", sess.TurnCount)
+	}
+}
