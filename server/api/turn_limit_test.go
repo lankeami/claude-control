@@ -1340,3 +1340,44 @@ func TestTurnLimitESCFailureDoesNotAutoContinue(t *testing.T) {
 		})
 	})
 }
+
+// TestTurnLimitHoldHasDeadline: a held turn-limit ESC waits for the limit
+// round's tools, but not forever. A tool that never returns (a hung command
+// or watcher) must not keep the session working past max_turns: once
+// turnLimitHoldMax passes, the ESC is sent anyway.
+func TestTurnLimitHoldHasDeadline(t *testing.T) {
+	old := turnLimitHoldMax
+	turnLimitHoldMax = 150 * time.Millisecond
+	t.Cleanup(func() { turnLimitHoldMax = old })
+	mock, id := startLimitTurn(t, 1)
+	mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-hung")))
+	if n := mock.InterruptInteractiveCount(); n != 0 {
+		t.Fatalf("interrupted while the limit round's tool runs (%d calls)", n)
+	}
+	waitUntil(t, 2*time.Second, "turn-limit ESC after the hold deadline", func() bool {
+		c := mock.InterruptCausesCopy()
+		return len(c) == 1 && c[0] == managed.CauseTurnLimit
+	})
+	// The tool's late result must not send a second ESC.
+	mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-hung"))
+	if n := mock.InterruptInteractiveCount(); n != 1 {
+		t.Fatalf("interrupt calls = %d, want 1", n)
+	}
+}
+
+// TestTurnLimitHoldDeadlineAfterRelease: a hold released normally (the tool
+// returned) does not fire a second ESC when its deadline passes.
+func TestTurnLimitHoldDeadlineAfterRelease(t *testing.T) {
+	old := turnLimitHoldMax
+	turnLimitHoldMax = 150 * time.Millisecond
+	t.Cleanup(func() { turnLimitHoldMax = old })
+	mock, id := startLimitTurn(t, 1)
+	mock.EmitTranscriptLine(id, roundEntryLine("msg-1", "tool_use", toolUseBlock("tu-1")))
+	mock.EmitTranscriptLine(id, toolResultTranscriptLine("tu-1"))
+	if n := mock.InterruptInteractiveCount(); n != 1 {
+		t.Fatalf("interrupt calls = %d, want 1 once the tool returned", n)
+	}
+	neverWithin(t, 400*time.Millisecond, "second ESC from the hold deadline", func() bool {
+		return mock.InterruptInteractiveCount() > 1
+	})
+}
