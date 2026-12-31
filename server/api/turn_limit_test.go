@@ -1298,3 +1298,45 @@ func TestInternalTurnContinuationCompacts(t *testing.T) {
 		t.Fatalf("prompts = %v, want the continuation after /compact", p)
 	}
 }
+
+// failTurnLimitESC makes every turn-limit ESC fail to reach the PTY.
+func failTurnLimitESC(mock *MockManager) {
+	mock.mu.Lock()
+	defer mock.mu.Unlock()
+	mock.OnInterruptInteractiveWithCause = func(_ string, cause managed.HarnessCause) error {
+		if cause == managed.CauseTurnLimit {
+			return fmt.Errorf("pty write failed")
+		}
+		return nil
+	}
+}
+
+// TestTurnLimitESCFailureDoesNotAutoContinue: when the turn-limit ESC never
+// reaches the PTY, the model was never interrupted. The turn ends naturally
+// and must not be treated as a limit stop: no "You were interrupted due to
+// turn limits" continuation goes to a model that was not interrupted.
+func TestTurnLimitESCFailureDoesNotAutoContinue(t *testing.T) {
+	t.Run("controller turn", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 1)
+		failTurnLimitESC(e.mock)
+		e.controllerTurn("start", "ctl-1")
+		neverWithin(t, 300*time.Millisecond, "continuation after a failed ESC", func() bool {
+			return len(e.mock.SentPromptsCopy()) > 1 || len(e.continuations()) > 0
+		})
+		v, _ := e.srv.interactiveTurns.Load(e.id)
+		if _, _, _, why := v.(*interactiveTurnState).snapshot(); why != "" {
+			t.Fatalf("interruptedFor = %q after a failed ESC, want empty", why)
+		}
+	})
+	t.Run("CLI-internal turn", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		e.controllerTurn("start", "ctl-1")
+		failTurnLimitESC(e.mock)
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine("i-2", "end_turn", textBlock("two")))
+		e.stopHook()
+		neverWithin(t, 300*time.Millisecond, "internal-turn continuation after a failed ESC", func() bool {
+			return len(e.mock.SentPromptsCopy()) > 1 || len(e.continuations()) > 0
+		})
+	})
+}
