@@ -142,9 +142,19 @@ type interactiveTurnState struct {
 	// when its Stop hook arrives.
 	internal bool
 	endedCh  chan struct{}
-	// continuationBase seeds the turn loop's auto-continue counter (a
-	// continuation started for a CLI-internal turn already used one).
+	// continuationBase seeds the turn loop's auto-continue counter: 0 for a
+	// real prompt, the chain's count so far for a continuation or a
+	// CLI-internal turn. continuations is the count used once the turn is
+	// over; a CLI-internal turn that follows inherits it, so internal-turn
+	// chains share one max_continuations budget until a real prompt.
 	continuationBase int
+	continuations    int
+}
+
+func (t *interactiveTurnState) setContinuations(n int) {
+	t.mu.Lock()
+	t.continuations = n
+	t.mu.Unlock()
 }
 
 func newInteractiveTurnState() *interactiveTurnState {
@@ -458,6 +468,7 @@ func (s *Server) sendMessageInteractiveFrom(sess *db.Session, message string, im
 	// goroutine) feeds counters into the current turn.
 	turn := newInteractiveTurnState()
 	turn.continuationBase = continuationBase
+	turn.continuations = continuationBase
 	s.interactiveTurns.Store(sessionID, turn)
 
 	// Cancel any previous turn goroutine for this session.
@@ -970,31 +981,13 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 		}
 
 		// --- Auto-continue (same rules as print mode) ---
-		if continuationCount == 0 && sess.MaxContinuations <= 0 {
+		next, ok := s.nextAutoContinue(sessionID, sess, broadcaster, continuationCount, count)
+		continuationCount = next
+		turn.setContinuations(continuationCount)
+		if !ok {
 			s.finishInteractiveTurn(sessionID, broadcaster)
 			return
 		}
-		if continuationCount > 0 && count < 2 {
-			log.Printf("session %s not making progress (%d events), stopping auto-continue", sessionID, count)
-			_, _ = s.store.CreateMessage(sessionID, "system", "Auto-continue stopped: not making progress", 0)
-			broadcaster.Send(fmt.Sprintf(`{"type":"auto_continue_exhausted","continuation_count":%d,"reason":"no_progress"}`, continuationCount))
-			s.finishInteractiveTurn(sessionID, broadcaster)
-			return
-		}
-		continuationCount++
-		if continuationCount > sess.MaxContinuations {
-			log.Printf("session %s exhausted auto-continues (%d/%d)", sessionID, continuationCount, sess.MaxContinuations)
-			broadcaster.Send(fmt.Sprintf(`{"type":"auto_continue_exhausted","continuation_count":%d}`, continuationCount))
-			_, _ = s.store.CreateMessage(sessionID, "system",
-				fmt.Sprintf("Auto-continue limit reached (%d/%d)", continuationCount, sess.MaxContinuations), 0)
-			s.finishInteractiveTurn(sessionID, broadcaster)
-			return
-		}
-
-		broadcaster.Send(fmt.Sprintf(`{"type":"auto_continuing","continuation_count":%d,"max_continuations":%d}`,
-			continuationCount, sess.MaxContinuations))
-		_, _ = s.store.CreateMessage(sessionID, "system",
-			fmt.Sprintf("Auto-continuing (%d/%d)...", continuationCount, sess.MaxContinuations), 0)
 
 		if sess.CompactEveryNContinues > 0 && continuationCount%sess.CompactEveryNContinues == 0 {
 			broadcaster.Send(fmt.Sprintf(`{"type":"compacting","continuation_count":%d}`, continuationCount))
@@ -1024,6 +1017,36 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 }
 
 const turnLimitContinuePrompt = "You were interrupted due to turn limits. Continue where you left off."
+
+// nextAutoContinue applies the auto-continue rules after a turn-limit stop,
+// for the turn loop and for CLI-internal turns alike: used is the chain's
+// continuation count so far and rounds the stopped turn's model rounds. It
+// returns the new count and whether to continue, and announces the decision
+// (auto_continuing, or auto_continue_exhausted with its system message).
+func (s *Server) nextAutoContinue(sessionID string, sess *db.Session, broadcaster *managed.Broadcaster, used, rounds int) (int, bool) {
+	if used == 0 && sess.MaxContinuations <= 0 {
+		return used, false
+	}
+	if used > 0 && rounds < 2 {
+		log.Printf("session %s not making progress (%d events), stopping auto-continue", sessionID, rounds)
+		_, _ = s.store.CreateMessage(sessionID, "system", "Auto-continue stopped: not making progress", 0)
+		broadcaster.Send(fmt.Sprintf(`{"type":"auto_continue_exhausted","continuation_count":%d,"reason":"no_progress"}`, used))
+		return used, false
+	}
+	used++
+	if used > sess.MaxContinuations {
+		log.Printf("session %s exhausted auto-continues (%d/%d)", sessionID, used, sess.MaxContinuations)
+		broadcaster.Send(fmt.Sprintf(`{"type":"auto_continue_exhausted","continuation_count":%d}`, used))
+		_, _ = s.store.CreateMessage(sessionID, "system",
+			fmt.Sprintf("Auto-continue limit reached (%d/%d)", used, sess.MaxContinuations), 0)
+		return used, false
+	}
+	broadcaster.Send(fmt.Sprintf(`{"type":"auto_continuing","continuation_count":%d,"max_continuations":%d}`,
+		used, sess.MaxContinuations))
+	_, _ = s.store.CreateMessage(sessionID, "system",
+		fmt.Sprintf("Auto-continuing (%d/%d)...", used, sess.MaxContinuations), 0)
+	return used, true
+}
 
 // publishTurnCount persists and broadcasts the round count of the turn in
 // flight — the same count that enforces max_turns — so the UI's "Turns
@@ -1066,11 +1089,14 @@ func (s *Server) transcriptTurn(sessionID, msgID string) *interactiveTurnState {
 		}
 		cur.seenMsgIDs[msgID] = true // later blocks of this round are late too
 	}
+	base := cur.continuations
 	cur.mu.Unlock()
 	if counted || lagging {
 		return nil
 	}
 	nt := newInteractiveTurnState()
+	nt.continuationBase = base
+	nt.continuations = base
 	nt.internal = true
 	nt.endedCh = make(chan struct{})
 	if s.interactiveTurns.CompareAndSwap(sessionID, cur, nt) {
@@ -1173,14 +1199,15 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 		return
 	}
 	broadcaster := s.manager.GetBroadcaster(sessionID)
-	if sess.MaxContinuations <= 0 {
+	rounds, _, _, _ := turn.snapshot()
+	next, ok := s.nextAutoContinue(sessionID, sess, broadcaster, turn.continuationBase, rounds)
+	turn.setContinuations(next)
+	if !ok {
+		s.finishInteractiveTurn(sessionID, broadcaster)
 		return
 	}
-	broadcaster.Send(fmt.Sprintf(`{"type":"auto_continuing","continuation_count":1,"max_continuations":%d}`, sess.MaxContinuations))
-	_, _ = s.store.CreateMessage(sessionID, "system",
-		fmt.Sprintf("Auto-continuing (1/%d)...", sess.MaxContinuations), 0)
 	_ = s.store.UpdateActivityState(sessionID, "working")
-	s.sendMessageInteractiveFrom(sess, turnLimitContinuePrompt, nil, 1)
+	s.sendMessageInteractiveFrom(sess, turnLimitContinuePrompt, nil, next)
 }
 
 // extractToolUseIDs returns the ids of tool_use blocks in an assistant entry.

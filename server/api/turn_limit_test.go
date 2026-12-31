@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jaychinthrajah/claude-controller/server/db"
 	"github.com/jaychinthrajah/claude-controller/server/managed"
 )
 
@@ -382,6 +383,7 @@ func TestLateTranscriptLinesAfterStopStartNoInternalTurn(t *testing.T) {
 type internalTurnEnv struct {
 	t         *testing.T
 	ts        *httptest.Server
+	st        *db.Store
 	mock      *MockManager
 	id        string
 	events    <-chan string
@@ -400,7 +402,7 @@ func newInternalTurnEnv(t *testing.T, maxTurns int) *internalTurnEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &internalTurnEnv{t: t, ts: ts, mock: mock, id: sess.ID}
+	e := &internalTurnEnv{t: t, ts: ts, st: store, mock: mock, id: sess.ID}
 	b := mock.GetBroadcaster(sess.ID)
 	raw := b.Subscribe()
 	t.Cleanup(func() { b.Unsubscribe(raw) })
@@ -424,6 +426,8 @@ func newInternalTurnEnv(t *testing.T, maxTurns int) *internalTurnEnv {
 	}()
 	return e
 }
+
+func (e *internalTurnEnv) store() *db.Store { return e.st }
 
 func (e *internalTurnEnv) continuations() []int {
 	e.mu.Lock()
@@ -535,6 +539,48 @@ func TestInternalTurnLimitEdges(t *testing.T) {
 		}
 		if got := e.continuations(); len(got) != 0 {
 			t.Fatalf("auto_continuing counts = %v, want none", got)
+		}
+	})
+}
+
+// TestInternalTurnContinuationCap: max_continuations bounds internal-turn
+// chains too — 0 disables auto-continue, and the chain stops at the cap.
+func TestInternalTurnContinuationCap(t *testing.T) {
+	setMax := func(t *testing.T, e *internalTurnEnv, n int) {
+		t.Helper()
+		if err := e.store().SetMaxContinuations(e.id, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hitLimit := func(e *internalTurnEnv, prefix string) {
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine(prefix+"-1", "end_turn", textBlock("one")))
+		e.mock.EmitTranscriptLine(e.id, roundEntryLine(prefix+"-2", "end_turn", textBlock("two")))
+		e.stopHook()
+	}
+	t.Run("max_continuations 0", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		setMax(t, e, 0)
+		e.controllerTurn("start", "ctl-1")
+		hitLimit(e, "a")
+		waitForDone(t, e.events)
+		if p := e.mock.SentPromptsCopy(); len(p) != 1 {
+			t.Fatalf("prompts = %v, want no continuation with max_continuations=0", p)
+		}
+	})
+	t.Run("stops at the cap", func(t *testing.T) {
+		e := newInternalTurnEnv(t, 2)
+		setMax(t, e, 1)
+		e.controllerTurn("start", "ctl-1")
+		hitLimit(e, "a")
+		e.waitPrompts(2)
+		e.controllerTurn("", "c1-1")
+		hitLimit(e, "b")
+		waitForDone(t, e.events)
+		if p := e.mock.SentPromptsCopy(); len(p) != 2 {
+			t.Fatalf("prompts = %v, want the chain to stop at max_continuations=1", p)
+		}
+		if got := e.continuations(); len(got) != 1 || got[0] != 1 {
+			t.Fatalf("auto_continuing counts = %v, want [1]", got)
 		}
 	})
 }

@@ -260,6 +260,13 @@ func (s *Store) SetTurnCount(id string, n int) error {
 	return err
 }
 
+// SetMaxContinuations sets how many automatic continuations a turn-limit
+// stop may chain before the session waits for the user.
+func (s *Store) SetMaxContinuations(id string, n int) error {
+	_, err := s.db.Exec(`UPDATE sessions SET max_continuations = ? WHERE id = ? AND deleted_at IS NULL`, n, id)
+	return err
+}
+
 func (s *Store) ResetTurnCount(id string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET turn_count = 0 WHERE id = ? AND deleted_at IS NULL`, id)
 	return err

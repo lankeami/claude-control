@@ -618,3 +618,18 @@ func TestSkillEnforcementMode_PreMigrationRowsDefaultStructural(t *testing.T) {
 		t.Errorf("legacy row skill_enforcement_mode=%q, want structural", sess.SkillEnforcementMode)
 	}
 }
+
+func TestSetMaxContinuations(t *testing.T) {
+	store := newTestStore(t)
+	sess := createManagedSession(t, store, "/tmp/set-max-continuations")
+	if err := store.SetMaxContinuations(sess.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetSession(sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxContinuations != 0 {
+		t.Fatalf("max_continuations = %d, want 0", got.MaxContinuations)
+	}
+}
