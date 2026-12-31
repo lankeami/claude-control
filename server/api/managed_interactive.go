@@ -1349,6 +1349,20 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 	if h := s.continueHooks.afterClaim; h != nil {
 		h()
 	}
+	// Everything from here on (auto_continuing, the activity state, "done",
+	// starting the turn) holds the session's turn-start lock, and runs only
+	// while the claimed state still owns the slot. A web prompt that took
+	// the slot after the claim wins: the continuation backs off without a
+	// phantom auto-continue or a done/waiting state over the user's live
+	// turn. A web prompt arriving while the lock is held registers after
+	// this turn started and supersedes it, never in between (where this
+	// start would cancel the user's turn goroutine).
+	mu := s.turnStartLock(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	if v, _ := s.interactiveTurns.Load(sessionID); v != claimed {
+		return
+	}
 	// Leaves the claimed slot as a finished turn when not continuing.
 	abandon := func() { claimed.close() }
 	sess, err := s.store.GetSession(sessionID)
@@ -1378,16 +1392,6 @@ func (s *Server) continueAfterInternalTurnLimit(sessionID string, turn *interact
 		return
 	}
 	_ = s.store.UpdateActivityState(sessionID, "working")
-	// A web prompt took the slot after the claim: it wins. The check and the
-	// start hold the session's turn-start lock, so a web prompt arriving now
-	// registers after this turn started and supersedes it, never in between
-	// (where this start would cancel the user's turn goroutine).
-	mu := s.turnStartLock(sessionID)
-	mu.Lock()
-	defer mu.Unlock()
-	if !s.interactiveTurns.CompareAndSwap(sessionID, claimed, claimed) {
-		return
-	}
 	if h := s.continueHooks.beforeStart; h != nil {
 		h()
 	}
