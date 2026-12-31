@@ -783,6 +783,15 @@ func TestInternalTurnNoProgressStopsChain(t *testing.T) {
 	if got := e.continuations(); len(got) != 1 || got[0] != 1 {
 		t.Fatalf("auto_continuing counts = %v, want [1]", got)
 	}
+
+	// #423 review: the stopped chain keeps its count, so internal turn C is
+	// still subject to the no-progress rule instead of continuing at 1 again.
+	e.mock.EmitTranscriptLine(e.id, roundEntryLine("c-1", "end_turn", textBlock("c")))
+	e.stopHook()
+	waitForDone(t, e.events)
+	neverWithin(t, 300*time.Millisecond, "continuation after the no-progress stop", func() bool {
+		return len(e.mock.SentPromptsCopy()) > 2 || len(e.continuations()) > 1
+	})
 }
 
 // TestTeardownWhileTurnLimitHeld: the session is killed while the limit
@@ -955,6 +964,13 @@ func TestInternalTurnContinuationCap(t *testing.T) {
 		if got := e.continuations(); len(got) != 1 || got[0] != 1 {
 			t.Fatalf("auto_continuing counts = %v, want [1]", got)
 		}
+		// #423 review: the exhausted chain's count must stick. A third
+		// internal turn that hits the limit used to start again at 1/N.
+		hitLimit(e, "c")
+		waitForDone(t, e.events)
+		neverWithin(t, 300*time.Millisecond, "continuation after the chain was exhausted", func() bool {
+			return len(e.mock.SentPromptsCopy()) > 2 || len(e.continuations()) > 1
+		})
 	})
 }
 
