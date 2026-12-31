@@ -121,11 +121,18 @@ type interactiveTurnState struct {
 	// (one per content block) that share a message ID and repeat the same
 	// usage stats — counting each entry doubles turn counts and token sums.
 	seenMsgIDs map[string]bool
-	// limitPending: the round limit was reached while tools were running.
-	// The ESC is held until every tool_use in pendingToolIDs has its
+	// limitPending: the round limit was reached on a round that runs
+	// tools. The ESC is held until every tool_use in pendingToolIDs has its
 	// tool_result, so a running Bash command is never rejected mid-run.
+	// limitMsgID is the held round's message ID: its later content-block
+	// entries add tool ids, and a new message ID (the next model request,
+	// which only starts once every tool returned) releases the ESC.
+	// limitToolsSeen: a tool_use of the held round has been seen (the
+	// round's text block can arrive before its tool_use entries).
 	limitPending   bool
 	pendingToolIDs map[string]bool
+	limitMsgID     string
+	limitToolsSeen bool
 	// closed: the controller turn loop that owned this state has returned.
 	// Transcript activity after that belongs to a turn started inside the
 	// CLI (e.g. a task notification), which gets its own fresh state.
@@ -171,6 +178,8 @@ func (t *interactiveTurnState) reset() {
 	t.interruptedFor = ""
 	t.limitPending = false
 	t.pendingToolIDs = nil
+	t.limitMsgID = ""
+	t.limitToolsSeen = false
 	t.promptEchoed = false
 	t.seenMsgIDs = make(map[string]bool)
 	t.unknownCmd = ""
@@ -236,7 +245,10 @@ type interactiveTranscriptEntry struct {
 	Message     struct {
 		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
-		Usage   struct {
+		// StopReason is the round's final stop_reason, repeated on every
+		// content-block entry of the round ("tool_use" when tools follow).
+		StopReason string `json:"stop_reason"`
+		Usage      struct {
 			InputTokens  int `json:"input_tokens"`
 			OutputTokens int `json:"output_tokens"`
 		} `json:"usage"`
@@ -597,18 +609,34 @@ func (s *Server) runInteractiveTurns(sess *db.Session, prompt string, turn *inte
 			count := cur.assistantCount
 			shouldInterrupt := false
 			if cur.limitPending {
-				// More content blocks of the round that hit the limit.
-				for _, id := range toolIDs {
-					cur.pendingToolIDs[id] = true
-				}
-			} else if maxTurns > 0 && count >= maxTurns && cur.interruptedFor == "" {
-				if len(toolIDs) == 0 {
+				if firstEntry && entry.Message.ID != cur.limitMsgID {
+					// The next model request started, so every tool of the
+					// held round has returned even if a result was missed.
+					if len(cur.pendingToolIDs) > 0 {
+						log.Printf("session %s: turn-limit round %s ended with unmatched tool results %v, interrupting", sessionID, cur.limitMsgID, cur.pendingToolIDs)
+					}
+					cur.limitPending = false
+					cur.pendingToolIDs = nil
 					cur.interruptedFor = "max_turns"
 					shouldInterrupt = true
 				} else {
-					// Tools are about to run: hold the ESC until their
-					// results arrive instead of rejecting them mid-run.
+					// More content blocks of the round that hit the limit.
+					for _, id := range toolIDs {
+						cur.pendingToolIDs[id] = true
+						cur.limitToolsSeen = true
+					}
+				}
+			} else if maxTurns > 0 && count >= maxTurns && cur.interruptedFor == "" {
+				if len(toolIDs) == 0 && entry.Message.StopReason != "tool_use" {
+					cur.interruptedFor = "max_turns"
+					shouldInterrupt = true
+				} else {
+					// Tools are about to run (this entry or a later block
+					// of the same round): hold the ESC until their results
+					// arrive instead of rejecting them mid-run.
 					cur.limitPending = true
+					cur.limitMsgID = entry.Message.ID
+					cur.limitToolsSeen = len(toolIDs) > 0
 					cur.pendingToolIDs = make(map[string]bool, len(toolIDs))
 					for _, id := range toolIDs {
 						cur.pendingToolIDs[id] = true
@@ -1047,7 +1075,7 @@ func (s *Server) endCLIInternalTurn(sessionID string) {
 func (t *interactiveTurnState) resolvePendingTools(ids []string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !t.limitPending || t.interruptedFor != "" {
+	if !t.limitPending || !t.limitToolsSeen || t.interruptedFor != "" {
 		return false
 	}
 	for _, id := range ids {
